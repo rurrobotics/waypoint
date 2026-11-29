@@ -765,3 +765,28 @@ fn up_turns_another_side_to_the_region(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up");
     assert_eq!(ws.read_with(cx, |w, _| w.snap_side), 0);
 }
+
+#[gpui::test]
+fn snapped_robot_centres_on_the_edge_only_when_aimed_at(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.); // left edge x = 1000, y 300..700: midpoint (1000, 500)
+    let reach = ws.read_with(cx, |w, _| super::mouse::CENTER_CAPTURE_PX / w.view.zoom);
+
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 500.);
+    // Against the left edge, slightly off its middle: pulled onto the middle.
+    click(&ws, cx, 828., 500. + reach * 0.5);
+    let end = end_pose(&ws, cx);
+    assert!((end.x - 830.).abs() < 0.01 && (end.y - 500.).abs() < 1e-6, "{end:?}");
+
+    cx.simulate_keystrokes("enter");
+
+    // A new path arriving further along the edge: it stays there instead of centring.
+    let y = 500. + reach * 1.5;
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., y);
+    click(&ws, cx, 828., y);
+    cx.simulate_keystrokes("enter");
+    let end = ws.read_with(cx, |w, _| w.doc.paths[1].end_pose());
+    assert!((end.x - 830.).abs() < 0.01 && (end.y - y).abs() < 0.05, "{end:?}");
+}

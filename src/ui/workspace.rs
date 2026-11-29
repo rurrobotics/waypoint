@@ -426,10 +426,10 @@ impl Workspace {
         // Waypoints: the robot pushed against a region.
         let robot = match (&self.drag, self.pending) {
             (Drag::Handle { path, handle: Handle::Pose(i), .. }, _) => {
-                Some(self.robot_snap_flush(hover, m, |p| self.dragged_heading(*path, *i, p)))
+                Some(self.waypoint_snap(hover, m, |p| self.dragged_heading(*path, *i, p)))
             }
             (Drag::None, Some(Pending::DrawPath)) if self.seg_tool != SegTool::TurnInPlace && !m.shift => {
-                Some(self.robot_snap_flush(hover, m, |p| self.arrival_heading(p)))
+                Some(self.waypoint_snap(hover, m, |p| self.arrival_heading(p)))
             }
             _ => None,
         };
@@ -440,6 +440,7 @@ impl Workspace {
             return Some(canvas::SnapHint {
                 // The line the robot is held against: the region grown by the gap.
                 outline: crate::geom::snap::outline(shape, -self.region_snap_margin),
+                edge_mid: flush.edge_mid,
                 point: flush.point,
                 footprint: Some(self.doc.robot.corners(pose).to_vec()),
             });
@@ -447,7 +448,7 @@ impl Workspace {
         // Measurements: the region's own corners, midpoints, centre and edges.
         if self.pending == Some(Pending::Measure) || matches!(self.drag, Drag::Measure) {
             let snap = self.region_snap(hover, m)?;
-            return Some(canvas::SnapHint { outline: None, point: snap.point, footprint: None });
+            return Some(canvas::SnapHint { outline: None, point: snap.point, footprint: None, edge_mid: None });
         }
         None
     }

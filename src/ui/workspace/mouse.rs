@@ -15,6 +15,10 @@ use crate::ui::fields::Unit;
 const ANGLE_SNAP: f64 = PI / 12.;
 /// How close (screen px) the pointer must be to a region point or edge (measuring).
 const REGION_CAPTURE_PX: f64 = 10.;
+/// How close (screen px, along the edge) the robot must be to centred on the
+/// edge it's against to snap there: much less than the edge reach, so it only
+/// takes when aimed for.
+pub(super) const CENTER_CAPTURE_PX: f64 = 8.;
 /// How close (screen px) the robot must come to touching a region to snap against it.
 const ROBOT_CAPTURE_PX: f64 = 20.;
 
@@ -23,6 +27,8 @@ pub(super) struct Flush {
     pub point: Vec2,
     pub heading: f64,
     pub region: usize,
+    /// Centred on the edge it's against: that edge's midpoint.
+    pub edge_mid: Option<Vec2>,
 }
 
 fn snap_angle(a: f64) -> f64 {
@@ -74,6 +80,12 @@ impl Workspace {
         self.region_snap(world, m).map_or_else(|| self.snap_point(world, m), |s| s.point)
     }
 
+    /// Waypoint snap: the robot flat against a region's edge (see
+    /// [`Self::robot_snap_flush`]), centred on that edge when aimed for.
+    pub(super) fn waypoint_snap(&self, world: Vec2, m: &Modifiers, heading_at: impl Fn(Vec2) -> f64) -> Option<Flush> {
+        self.robot_snap_flush(world, m, heading_at)
+    }
+
     /// Waypoint snap: if the robot, turned by the smallest angle that lays one
     /// of its sides flat against a region's nearest edge, comes within the
     /// capture distance of touching that region (with the gap), returns its
@@ -115,7 +127,21 @@ impl Workspace {
                 break;
             }
         }
-        Some(Flush { point, heading, region })
+        // A weak pull towards the middle of the edge the robot is against:
+        // only within a small reach, so it centres when aimed for and slides
+        // freely along the edge otherwise. Flush means the robot's face is
+        // parallel to the edge, so sliding along it keeps it touching.
+        let mut edge_mid = None;
+        if let Some((a, b)) = snap::nearest_edge(shape, point) {
+            let mid = a.lerp(b, 0.5);
+            let along = (b - a).normalized();
+            let offset = (point - mid).dot(along);
+            if offset.abs() <= CENTER_CAPTURE_PX / self.view.zoom {
+                point -= along * offset;
+                edge_mid = Some(mid);
+            }
+        }
+        Some(Flush { point, heading, region, edge_mid })
     }
 
     /// Up/Down while snapped: turn the next (or previous) side to the region.
@@ -181,7 +207,7 @@ impl Workspace {
         }
         // A turn in place doesn't move the robot, so there's nothing to snap.
         if self.seg_tool != SegTool::TurnInPlace
-            && let Some(flush) = self.robot_snap_flush(world, m, |p| self.arrival_heading(p))
+            && let Some(flush) = self.waypoint_snap(world, m, |p| self.arrival_heading(p))
         {
             return (flush.point, Some(flush.heading));
         }
@@ -639,7 +665,7 @@ impl Workspace {
     /// waypoint is now inserted (`inserted`: whether it was before).
     fn drag_handle(&mut self, ai: usize, h: Handle, world: Vec2, m: &Modifiers, inserted: bool) -> bool {
         let flush = match h {
-            Handle::Pose(i) => self.robot_snap_flush(world, m, |p| self.dragged_heading(ai, i, p)),
+            Handle::Pose(i) => self.waypoint_snap(world, m, |p| self.dragged_heading(ai, i, p)),
             _ => None,
         };
         let snapped = flush.as_ref().map_or_else(|| self.snap_point(world, m), |f| f.point);

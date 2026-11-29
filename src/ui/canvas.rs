@@ -257,6 +257,8 @@ pub struct SnapHint {
     pub point: Vec2,
     /// The robot's footprint at the snapped waypoint.
     pub footprint: Option<Vec<Vec2>>,
+    /// Midpoint of the edge the robot is centred on, if it is.
+    pub edge_mid: Option<Vec2>,
 }
 
 /// Everything the paint pass needs, cloned out of the workspace.
@@ -680,6 +682,12 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                 let body: Vec<Vec2> = body.iter().map(|&q| x.to_screen(q)).collect();
                 p.fill(&body, alpha(t.accent, 0.18));
                 p.stroke_closed(&body, 2., t.accent);
+            }
+            // Centred on an edge: a diamond on its midpoint.
+            if let Some(mid) = hint.edge_mid {
+                let m = x.to_screen(mid);
+                let r = 5.;
+                p.fill(&[m + vec2(0., -r), m + vec2(r, 0.), m + vec2(0., r), m + vec2(-r, 0.)], t.accent);
             }
             let at = x.to_screen(hint.point);
             let ring = circle_points(at, 5., 20);

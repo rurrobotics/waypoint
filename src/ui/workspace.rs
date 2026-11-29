@@ -743,7 +743,7 @@ impl Workspace {
                 icon_button(
                     "region-snap",
                     Icon::SquareDashed,
-                    "Snap the robot to regions (gap in the Map panel)",
+                    "Snap the robot to regions (gap in the Environment panel)",
                     self.region_snap,
                     t,
                 )

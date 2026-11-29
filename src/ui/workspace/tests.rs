@@ -232,7 +232,7 @@ fn docks_resize_and_panels_move(cx: &mut TestAppContext) {
     let canvas_before = ws.read_with(cx, |w, _| w.canvas_bounds.get().unwrap().size.width);
     ws.update(cx, |w, cx| {
         w.move_panel(PanelId::Selected, Side::Right, None, cx);
-        w.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Map), cx);
+        w.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Environment), cx);
     });
     for _ in 0..2 {
         cx.update(|window, _| window.refresh());
@@ -242,7 +242,7 @@ fn docks_resize_and_panels_move(cx: &mut TestAppContext) {
         assert!(w.layout.left.panels.is_empty());
         assert_eq!(
             w.layout.right.panels,
-            [PanelId::Robot, PanelId::Outline, PanelId::Map, PanelId::Project, PanelId::Selected]
+            [PanelId::Robot, PanelId::Outline, PanelId::Environment, PanelId::Project, PanelId::Selected]
         );
         assert!(w.canvas_bounds.get().unwrap().size.width > canvas_before);
     });
@@ -797,15 +797,15 @@ fn snapped_robot_centres_on_the_edge_only_when_aimed_at(cx: &mut TestAppContext)
 #[gpui::test]
 fn panels_fold_to_their_header(cx: &mut TestAppContext) {
     let (ws, cx) = setup(cx);
-    ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Map, cx));
+    ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Environment, cx));
     for _ in 0..2 {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
     ws.read_with(cx, |w, _| {
-        assert!(w.layout.is_folded(PanelId::Map));
+        assert!(w.layout.is_folded(PanelId::Environment));
         assert_eq!(w.layout.right.panels.len(), 3, "folding keeps the panel in its dock");
     });
-    ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Map, cx));
-    ws.read_with(cx, |w, _| assert!(!w.layout.is_folded(PanelId::Map)));
+    ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Environment, cx));
+    ws.read_with(cx, |w, _| assert!(!w.layout.is_folded(PanelId::Environment)));
 }

@@ -1,5 +1,5 @@
 //! The side panels: what's selected, the outline of everything on the table,
-//! and the general settings (robot, map, project) in tabs.
+//! and the general settings (robot, environment, project) in tabs.
 
 use gpui::{
     Context, CursorStyle, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Stateful, Window, anchored,
@@ -269,7 +269,7 @@ impl Workspace {
             PanelId::Selected => Icon::Pointer,
             PanelId::Outline => Icon::Layers,
             PanelId::Robot => Icon::Bot,
-            PanelId::Map => Icon::Map,
+            PanelId::Environment => Icon::Map,
             PanelId::Project => Icon::Settings,
         };
         let folded = share.is_none();
@@ -324,7 +324,7 @@ impl Workspace {
             PanelId::Selected => self.render_selected(t, cx),
             PanelId::Outline => self.render_outline(t, cx),
             PanelId::Robot => self.render_robot(t, cx),
-            PanelId::Map => self.render_map(t, cx),
+            PanelId::Environment => self.render_environment(t, cx),
             PanelId::Project => self.render_project(t, cx),
         };
         div()
@@ -619,7 +619,7 @@ impl Workspace {
             .child(label(t, "The offset moves the body relative to the rotation centre (x forward, y left)."))
     }
 
-    pub(super) fn render_map(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_environment(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let origin = self.doc.map.origin;
         let background = self
             .doc

@@ -15,21 +15,22 @@ pub enum PanelId {
     Selected,
     Outline,
     Robot,
-    /// Layouts from before the settings tabs became panels have "Settings".
-    #[serde(alias = "Settings")]
-    Map,
+    /// Layouts from before the settings tabs became panels have "Settings";
+    /// older ones still have "Map".
+    #[serde(alias = "Settings", alias = "Map")]
+    Environment,
     Project,
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 5] = [PanelId::Selected, PanelId::Outline, PanelId::Robot, PanelId::Map, PanelId::Project];
+    pub const ALL: [PanelId; 5] = [PanelId::Selected, PanelId::Outline, PanelId::Robot, PanelId::Environment, PanelId::Project];
 
     pub fn title(self) -> &'static str {
         match self {
             PanelId::Selected => "Selected",
             PanelId::Outline => "Outline",
             PanelId::Robot => "Robot",
-            PanelId::Map => "Map",
+            PanelId::Environment => "Environment",
             PanelId::Project => "Project",
         }
     }
@@ -85,7 +86,7 @@ impl Default for Layout {
         Self {
             left: Dock { panels: vec![PanelId::Selected, PanelId::Outline], shares: vec![0.45, 0.55], width: 280., collapsed: false },
             right: Dock {
-                panels: vec![PanelId::Robot, PanelId::Map, PanelId::Project],
+                panels: vec![PanelId::Robot, PanelId::Environment, PanelId::Project],
                 shares: vec![0.25, 0.5, 0.25],
                 width: 300.,
                 collapsed: false,
@@ -251,9 +252,9 @@ mod tests {
     #[test]
     fn move_between_docks_keeps_shares_normalized() {
         let mut l = Layout::default();
-        l.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Map));
+        l.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Environment));
         assert_eq!(l.left.panels, [PanelId::Selected]);
-        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Outline, PanelId::Map, PanelId::Project]);
+        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Outline, PanelId::Environment, PanelId::Project]);
         assert!((sum(&l.left) - 1.).abs() < 1e-6 && (sum(&l.right) - 1.).abs() < 1e-6);
         assert_eq!(l.side_of(PanelId::Outline), Side::Right);
 
@@ -274,7 +275,7 @@ mod tests {
         let mut l = Layout::default();
         l.toggle_collapsed(Side::Right);
         assert!(!l.is_open(Side::Right));
-        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Map, PanelId::Project]);
+        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Environment, PanelId::Project]);
         l.move_panel(PanelId::Outline, Side::Right, None);
         assert!(l.is_open(Side::Right));
         // Older layout files have no `collapsed` field.
@@ -297,7 +298,7 @@ mod tests {
         let broken = Layout {
             left: Dock { panels: vec![PanelId::Outline, PanelId::Outline], shares: vec![1.], width: 9999., collapsed: false },
             right: Dock { panels: vec![], shares: vec![], width: 300., collapsed: false },
-            folded: vec![PanelId::Map, PanelId::Map],
+            folded: vec![PanelId::Environment, PanelId::Environment],
         }
         .sanitize();
         assert_eq!(broken.left.panels, [PanelId::Outline]);
@@ -305,26 +306,38 @@ mod tests {
         let mut all: Vec<_> = broken.left.panels.iter().chain(&broken.right.panels).collect();
         all.sort_by_key(|p| p.title());
         assert_eq!(all.len(), 5);
-        assert_eq!(broken.folded, [PanelId::Map]);
+        assert_eq!(broken.folded, [PanelId::Environment]);
     }
 
     #[test]
     fn folding_toggles() {
         let mut l = Layout::default();
         l.toggle_folded(PanelId::Robot);
-        assert!(l.is_folded(PanelId::Robot) && !l.is_folded(PanelId::Map));
+        assert!(l.is_folded(PanelId::Robot) && !l.is_folded(PanelId::Environment));
         l.toggle_folded(PanelId::Robot);
         assert!(!l.is_folded(PanelId::Robot));
     }
 
     #[test]
-    fn old_settings_panel_becomes_map_and_the_rest_are_added() {
+    fn old_settings_panel_becomes_environment_and_the_rest_are_added() {
         let old = r#"{
             "left": {"panels":["Selected","Outline"],"shares":[0.5,0.5],"width":280.0},
             "right": {"panels":["Settings"],"shares":[1.0],"width":300.0}
         }"#;
         let l = serde_json::from_str::<Layout>(old).unwrap().sanitize();
-        assert_eq!(l.right.panels, [PanelId::Map, PanelId::Robot, PanelId::Project]);
+        assert_eq!(l.right.panels, [PanelId::Environment, PanelId::Robot, PanelId::Project]);
         assert!(l.folded.is_empty());
+    }
+
+    #[test]
+    fn the_map_panel_was_renamed_environment() {
+        let old = r#"{
+            "left": {"panels":["Selected","Outline"],"shares":[0.5,0.5],"width":280.0},
+            "right": {"panels":["Robot","Map","Project"],"shares":[0.3,0.4,0.3],"width":300.0},
+            "folded": ["Map"]
+        }"#;
+        let l = serde_json::from_str::<Layout>(old).unwrap().sanitize();
+        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Environment, PanelId::Project]);
+        assert_eq!(l.folded, [PanelId::Environment]);
     }
 }

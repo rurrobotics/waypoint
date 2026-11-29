@@ -119,7 +119,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         Self {
-            left: Dock { panels: vec![PanelId::Selected, PanelId::Outline], shares: vec![0.45, 0.55], width: 280., collapsed: false },
+            left: Dock { panels: vec![PanelId::Outline, PanelId::Selected], shares: vec![0.55, 0.45], width: 280., collapsed: false },
             right: Dock {
                 panels: vec![PanelId::Robot, PanelId::Environment, PanelId::Project],
                 shares: vec![0.25, 0.5, 0.25],
@@ -301,8 +301,8 @@ mod tests {
     #[test]
     fn reorder_within_a_dock() {
         let mut l = Layout::default();
-        l.move_panel(PanelId::Outline, Side::Left, Some(PanelId::Selected));
-        assert_eq!(l.left.panels, [PanelId::Outline, PanelId::Selected]);
+        l.move_panel(PanelId::Selected, Side::Left, Some(PanelId::Outline));
+        assert_eq!(l.left.panels, [PanelId::Selected, PanelId::Outline]);
     }
 
     #[test]

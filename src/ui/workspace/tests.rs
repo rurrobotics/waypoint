@@ -536,7 +536,7 @@ fn side_docks_collapse_and_reopen(cx: &mut TestAppContext) {
     assert!(left_closed > open);
     ws.read_with(cx, |w, _| {
         assert!(!w.layout.is_open(Side::Left));
-        assert_eq!(w.layout.left.panels, [PanelId::Selected, PanelId::Outline], "panels stay assigned");
+        assert_eq!(w.layout.left.panels, [PanelId::Outline, PanelId::Selected], "panels stay assigned");
     });
 
     cx.simulate_keystrokes("secondary-alt-b");

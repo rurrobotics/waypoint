@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::geom::collision::Report;
-use crate::geom::path::{Arc, Hermite};
+use crate::geom::path::{Arc, Hermite, travel_heading};
 use crate::geom::{Path, Sample, SegmentKind, Shape, Vec2, vec2};
 use crate::model::{Doc, Origin, RegionColor};
 use crate::theme::{FONT_MONO, Theme, alpha};
@@ -20,6 +20,9 @@ use gpui::rgb;
 pub const HIT_RADIUS: f64 = 9.;
 const HEADING_KNOB: f64 = 52.;
 const TURN_KNOB: f64 = 38.;
+/// Direction of a Hermite end's rotation knob from its travel heading: to the
+/// left, clear of the tangent knobs and turn knobs along the path.
+pub const END_HEADING_OFFSET: f64 = PI / 2.;
 
 /// Pan/zoom state. `pan` is the screen offset of the table's top-left corner
 /// from the canvas origin; `zoom` is pixels per millimetre.
@@ -102,8 +105,12 @@ pub enum Handle {
     ArcEnd(usize),
     /// Middle of an arc turn: drags its radius.
     ArcRadius(usize),
+    /// Start tangent of Hermite curve `seg`: drags its strength.
     Tangent0(usize),
+    /// End tangent of Hermite curve `seg`: drags its strength only.
     Tangent1(usize),
+    /// Knob that rotates the end pose of Hermite curve `seg`.
+    EndHeading(usize),
 }
 
 /// Screen positions of all handles on `path`, highest priority first, each
@@ -134,6 +141,8 @@ pub fn handles(path: &Path, x: &Xform) -> Vec<(Handle, Vec2, Option<Vec2>)> {
                 let (c0, c1) = h.bezier_controls();
                 knobs.push((Handle::Tangent0(i), x.to_screen(c0), Some(x.to_screen(h.p0))));
                 knobs.push((Handle::Tangent1(i), x.to_screen(c1), Some(end)));
+                let knob = end + x.dir(travel_heading(target.theta, seg.reverse) + END_HEADING_OFFSET) * HEADING_KNOB;
+                knobs.push((Handle::EndHeading(i), knob, Some(end)));
                 points.push((Handle::Pose(i + 1), end, None));
             }
             SegmentKind::Straight { .. } => points.push((Handle::Pose(i + 1), end, None)),
@@ -204,9 +213,12 @@ pub fn handle_waypoint(h: Handle) -> usize {
     match h {
         Handle::Pose(i) => i,
         Handle::StartHeading => 0,
-        Handle::TurnKnob(s) | Handle::ArcEnd(s) | Handle::ArcRadius(s) | Handle::Tangent0(s) | Handle::Tangent1(s) => {
-            s + 1
-        }
+        Handle::TurnKnob(s)
+        | Handle::ArcEnd(s)
+        | Handle::ArcRadius(s)
+        | Handle::Tangent0(s)
+        | Handle::Tangent1(s)
+        | Handle::EndHeading(s) => s + 1,
     }
 }
 
@@ -658,6 +670,12 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                         p.square(at, 7., fill, t.fg, 2.);
                         let num = format!("{idx}");
                         p.text(&num, at + vec2(14., -12.), 10., t.fg, mono(FontWeight::BOLD), false);
+                    }
+                    // A ring for rotating, as on obstacles and regions.
+                    Handle::EndHeading(_) => {
+                        let ring = circle_points(at, 6., 24);
+                        p.fill(&ring, t.bg);
+                        p.stroke_closed(&ring, 2., t.accent);
                     }
                     _ => {
                         p.square(at, 4.5, t.bg, t.accent, 2.);

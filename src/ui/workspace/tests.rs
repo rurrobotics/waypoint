@@ -841,3 +841,47 @@ fn right_and_middle_drag_pan_the_view(cx: &mut TestAppContext) {
         assert!((after - before - vec2(80., 40.)).length() < 1e-3, "{button:?}: {before:?} -> {after:?}");
     }
 }
+
+/// Table position of handle `h` on path `path`.
+fn handle_at(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: usize, h: crate::ui::canvas::Handle) -> (f64, f64) {
+    ws.read_with(cx, |w, _| {
+        let x = w.xform().expect("view is fitted");
+        let handles = crate::ui::canvas::handles(&w.doc.paths[path], &x);
+        let (_, p, _) = handles.into_iter().find(|(k, _, _)| *k == h).expect("handle shown");
+        let p = x.to_world(p);
+        (p.x, p.y)
+    })
+}
+
+#[gpui::test]
+fn hermite_end_strength_and_rotation_are_separate_handles(cx: &mut TestAppContext) {
+    use crate::ui::canvas::Handle;
+    let (ws, cx) = setup(cx);
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 500., 1000.);
+    set_seg_tool(&ws, cx, SegTool::Hermite);
+    click(&ws, cx, 1500., 1000.);
+    cx.simulate_keystrokes("enter");
+    let end = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| match w.doc.paths[0].segments[0].kind {
+            SegmentKind::Hermite { to, t1, .. } => (to.theta, t1),
+            _ => panic!("not a hermite"),
+        })
+    };
+    let (theta0, t1_0) = end(&ws, cx);
+
+    // Pulling the tangent knob back and to the side only lengthens it.
+    let (tx, ty) = handle_at(&ws, cx, 0, Handle::Tangent1(0));
+    drag(&ws, cx, (tx, ty), (tx - 100., ty + 300.));
+    let (theta1, t1_1) = end(&ws, cx);
+    assert!((theta1 - theta0).abs() < 1e-9, "heading kept: {theta0} -> {theta1}");
+    assert!((t1_1 - (t1_0 + 300.)).abs() < 1e-3, "strength {t1_0} -> {t1_1}");
+
+    // The rotation knob turns the end and keeps the strength.
+    let (rx, ry) = handle_at(&ws, cx, 0, Handle::EndHeading(0));
+    let r = ((rx - 1500.).powi(2) + (ry - 1000.).powi(2)).sqrt();
+    drag(&ws, cx, (rx, ry), (1500. - r, 1000.));
+    let (theta2, t1_2) = end(&ws, cx);
+    assert!((t1_2 - t1_1).abs() < 1e-9);
+    assert!(crate::geom::vec::wrap_angle(theta2 - theta0 - std::f64::consts::FRAC_PI_2).abs() < 1e-4, "{theta2}");
+}

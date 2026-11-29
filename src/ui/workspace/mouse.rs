@@ -731,9 +731,15 @@ impl Workspace {
             Handle::Tangent1(s) => {
                 let reverse = path.segments[s].reverse;
                 if let SegmentKind::Hermite { to, t1, .. } = &mut path.segments[s].kind {
-                    let v = to.pos() - world;
-                    *t1 = v.length() * 3.;
-                    to.theta = body_heading(heading(v.angle()), reverse);
+                    let dir = Vec2::from_angle(travel_heading(to.theta, reverse));
+                    *t1 = ((to.pos() - world).dot(dir) * 3.).max(0.);
+                }
+            }
+            Handle::EndHeading(s) => {
+                let reverse = path.segments[s].reverse;
+                if let SegmentKind::Hermite { to, .. } = &mut path.segments[s].kind {
+                    let travel = heading((world - to.pos()).angle() - canvas::END_HEADING_OFFSET);
+                    to.theta = body_heading(travel, reverse);
                 }
             }
         }

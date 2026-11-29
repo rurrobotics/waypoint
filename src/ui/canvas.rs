@@ -249,6 +249,16 @@ pub enum Preview {
     Ghost { path: Path, from: usize },
 }
 
+/// A region snap about to happen.
+#[derive(Clone, Debug)]
+pub struct SnapHint {
+    /// The line being snapped against (dashed).
+    pub outline: Option<crate::geom::snap::Outline>,
+    pub point: Vec2,
+    /// The robot's footprint at the snapped waypoint.
+    pub footprint: Option<Vec<Vec2>>,
+}
+
 /// Everything the paint pass needs, cloned out of the workspace.
 pub struct Frame {
     pub theme: Theme,
@@ -260,6 +270,7 @@ pub struct Frame {
     pub report: Option<Report>,
     pub show_sweep: bool,
     pub preview: Preview,
+    pub snap_hint: Option<SnapHint>,
 }
 
 pub fn region_color(theme: &Theme, c: RegionColor) -> gpui::Rgba {
@@ -649,6 +660,30 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                     p.square(at, 5., t.bg, t.accent, 2.);
                 }
             }
+        }
+
+        // Region snap: the offset outline being snapped to and the target.
+        if let Some(hint) = &frame.snap_hint {
+            let outline: Vec<Vec2> = match &hint.outline {
+                Some(crate::geom::snap::Outline::Polygon(pts)) => pts.iter().map(|&q| x.to_screen(q)).collect(),
+                Some(crate::geom::snap::Outline::Circle { center, radius }) => {
+                    circle_points(*center, *radius, 64).into_iter().map(|q| x.to_screen(q)).collect()
+                }
+                None => Vec::new(),
+            };
+            if let Some(&first) = outline.first() {
+                let mut closed = outline;
+                closed.push(first);
+                p.dashed(&closed, 1.5, 5., alpha(t.accent, 0.9));
+            }
+            if let Some(body) = &hint.footprint {
+                let body: Vec<Vec2> = body.iter().map(|&q| x.to_screen(q)).collect();
+                p.fill(&body, alpha(t.accent, 0.18));
+                p.stroke_closed(&body, 2., t.accent);
+            }
+            let at = x.to_screen(hint.point);
+            let ring = circle_points(at, 5., 20);
+            p.stroke_closed(&ring, 2., t.accent);
         }
 
         // Transient preview.

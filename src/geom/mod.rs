@@ -5,6 +5,7 @@ pub mod collision;
 pub mod footprint;
 pub mod path;
 pub mod shape;
+pub mod snap;
 pub mod vec;
 
 pub use footprint::Robot;

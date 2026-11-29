@@ -596,6 +596,20 @@ impl Workspace {
                                 |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::TopLeft),
                             ))),
                     )
+                    .child(section_title("Region snap", t))
+                    .child(
+                        chip("region-snap-toggle", "Snap to regions", self.region_snap, t).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.region_snap = !this.region_snap;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(self.fields(&[Field::RegionSnapMargin], t, cx))
+                    .child(label(
+                        t,
+                        "Waypoints snap so the robot touches a region with whichever side faces it, this far from the edge (negative: overlapping). Measurements snap to region edges, corners and centres.",
+                    ))
                     .child(Self::info(t, "Background", background))
                     .child(
                         div()

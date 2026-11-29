@@ -106,6 +106,7 @@ impl Workspace {
             Field::MapYear => d.map.year as f64,
             Field::MapWidth => d.map.width,
             Field::MapHeight => d.map.height,
+            Field::RegionSnapMargin => self.region_snap_margin,
             Field::PathName | Field::ItemName | Field::MapName => return None,
         })
     }
@@ -165,6 +166,7 @@ impl Workspace {
             Field::MapYear => d.map.year = v.clamp(0., 9999.) as u32,
             Field::MapWidth => d.map.width = v.max(100.),
             Field::MapHeight => d.map.height = v.max(100.),
+            Field::RegionSnapMargin => self.region_snap_margin = v,
             _ => {}
         }
     }

@@ -541,3 +541,168 @@ fn side_docks_collapse_and_reopen(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("secondary-b secondary-alt-b");
     assert_eq!(canvas_width(&ws, cx), open);
 }
+
+/// One region spanning x 1000..1400, y 300..700; region snap on with `gap`.
+/// The robot is 300 long and 250 wide.
+fn region_snap_setup(ws: &Entity<Workspace>, cx: &mut VisualTestContext, gap: f64) {
+    ws.update(cx, |w, cx| {
+        w.doc.robot = crate::geom::Robot { length: 300., width: 250., offset: crate::geom::Vec2::ZERO, margin: 0. };
+        w.doc.map.regions = vec![crate::model::Region {
+            name: "Stock".into(),
+            color: crate::model::RegionColor::Blue,
+            hidden: false,
+            shape: Shape::Rect { center: vec2(1200., 500.), size: vec2(400., 400.), rotation: 0. },
+        }];
+        w.region_snap = true;
+        w.region_snap_margin = gap;
+        w.refresh(cx);
+    });
+    cx.run_until_parked();
+}
+
+fn click_with(ws: &Entity<Workspace>, cx: &mut VisualTestContext, x: f64, y: f64, m: Modifiers) {
+    let p = at(ws, cx, x, y);
+    cx.simulate_mouse_move(p, None, m);
+    cx.simulate_click(p, m);
+    cx.run_until_parked();
+}
+
+/// Distance from the robot's footprint at waypoint `i` to region 0.
+fn gap_at(ws: &Entity<Workspace>, cx: &mut VisualTestContext, i: usize) -> f64 {
+    ws.read_with(cx, |w, _| {
+        let pose = w.doc.paths[0].poses()[i];
+        crate::geom::collision::shape_clearance(&w.doc.robot.corners(pose), &w.doc.map.regions[0].shape)
+    })
+}
+
+/// Final pose of path 0.
+fn end_pose(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> crate::geom::Pose {
+    ws.read_with(cx, |w, _| w.doc.paths[0].end_pose())
+}
+
+fn last_is_turn_in_place(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    ws.read_with(cx, |w, _| w.doc.paths[0].segments.last().is_some_and(|s| s.is_in_place()))
+}
+
+#[gpui::test]
+fn waypoints_snap_the_robot_flush_against_regions(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 480.); // start, far from the region
+    // Driving straight at the left edge (x = 1000): already flush, the front
+    // stops 20 mm short of it, so the centre is at 1000 - 20 - 150. No turn.
+    click(&ws, cx, 822., 480.);
+    cx.simulate_keystrokes("enter");
+    let end = end_pose(&ws, cx);
+    assert!((end.x - 830.).abs() < 0.01 && (end.y - 480.).abs() < 0.01 && end.theta.abs() < 1e-6, "{end:?}");
+    assert!(!last_is_turn_in_place(&ws, cx));
+    let last = ws.read_with(cx, |w, _| w.doc.paths[0].segments.len());
+    assert!((gap_at(&ws, cx, last) - 20.).abs() < 0.01);
+
+    // Dragging it below the region: the robot arrives tilted, so a turn in
+    // place lays its side flat on the bottom edge (y = 300), 20 mm off:
+    // centre at 300 - 20 - 125, heading along the edge.
+    drag(&ws, cx, (830., 480.), (1200., 160.));
+    assert!(last_is_turn_in_place(&ws, cx));
+    let end = end_pose(&ws, cx);
+    assert!((end.y - 155.).abs() < 0.01 && end.theta.abs() < 1e-6, "{end:?}");
+    let last = ws.read_with(cx, |w, _| w.doc.paths[0].segments.len());
+    assert!((gap_at(&ws, cx, last) - 20.).abs() < 0.01, "{}", gap_at(&ws, cx, last));
+}
+
+#[gpui::test]
+fn snapping_turns_to_the_closest_side(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 700., 100.);
+    // Arriving at ~68° next to the left edge: turning to 90° (22°) beats
+    // turning to 0°, so the right side lies against the edge: x = 1000 - 20 - 125.
+    click(&ws, cx, 850., 480.);
+    cx.simulate_keystrokes("enter");
+    assert!(last_is_turn_in_place(&ws, cx));
+    let end = end_pose(&ws, cx);
+    assert!((end.x - 855.).abs() < 0.01 && (end.theta.to_degrees() - 90.).abs() < 1e-6, "{end:?}");
+}
+
+#[gpui::test]
+fn dragging_away_removes_the_lining_up_turn(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 100.);
+    click(&ws, cx, 600., 100.);
+    cx.simulate_keystrokes("enter");
+    let segments = ws.read_with(cx, |w, _| w.doc.paths[0].segments.len());
+
+    // One drag: close to the region (snaps and turns), then far away again.
+    let (a, near, far) = (at(&ws, cx, 600., 100.), at(&ws, cx, 1200., 160.), at(&ws, cx, 2000., 1500.));
+    cx.simulate_mouse_move(a, None, Modifiers::none());
+    cx.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    for p in [near, near, far] {
+        cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    cx.run_until_parked();
+    assert!(!last_is_turn_in_place(&ws, cx));
+    cx.simulate_mouse_up(far, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(ws.read_with(cx, |w, _| w.doc.paths[0].segments.len()), segments);
+}
+
+#[gpui::test]
+fn measure_snaps_to_regions_and_alt_or_toggle_bypass_it(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+
+    // Measurements snap to the region's own corners.
+    cx.simulate_keystrokes("m");
+    click(&ws, cx, 1006., 704.); // near the corner (1000, 700)
+    click(&ws, cx, 1396., 693.); // near the corner (1400, 700)
+    let (a, b) = ws.read_with(cx, |w, _| w.measure.unwrap());
+    assert_eq!((a, b), (vec2(1000., 700.), vec2(1400., 700.)));
+
+    // Alt skips region snap and grid snap alike.
+    cx.simulate_keystrokes("m");
+    click_with(&ws, cx, 1006., 704., Modifiers { alt: true, ..Default::default() });
+    let (a, _) = ws.read_with(cx, |w, _| w.measure.unwrap());
+    assert!(a.distance(vec2(1006., 704.)) < 2., "{a:?}");
+    cx.simulate_keystrokes("escape");
+
+    // With the toggle off it's plain grid snap again.
+    ws.update(cx, |w, _| w.region_snap = false);
+    cx.simulate_keystrokes("m");
+    click(&ws, cx, 1006., 704.);
+    let (a, _) = ws.read_with(cx, |w, _| w.measure.unwrap());
+    assert_eq!(a, vec2(1010., 700.));
+}
+
+#[gpui::test]
+fn snapping_lies_flat_against_a_diagonal_edge(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+    // Turn the region 45°.
+    ws.update(cx, |w, cx| {
+        w.doc.map.regions[0].shape = Shape::Rect { center: vec2(1500., 1000.), size: vec2(400., 200.), rotation: -std::f64::consts::FRAC_PI_4 };
+        w.refresh(cx);
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 600., 1000.);
+    // Off the region's upper-right long side (100 mm from its centre), where
+    // the robot's back touches once it turns to 45° (a 35° turn, the smallest).
+    let n = vec2(1., 1.).normalized();
+    let near = vec2(1500., 1000.) + n * (100. + 20. + 150.);
+    click(&ws, cx, near.x + 5., near.y - 4.);
+    cx.simulate_keystrokes("enter");
+
+    let end = end_pose(&ws, cx);
+    // Some side is flat against the 45° edge: the heading is a multiple of 45° off the axes.
+    let rem = end.theta.to_degrees().rem_euclid(90.);
+    assert!((rem - 45.).abs() < 1e-6, "heading {}", end.theta.to_degrees());
+    let last = ws.read_with(cx, |w, _| w.doc.paths[0].segments.len());
+    assert!((gap_at(&ws, cx, last) - 20.).abs() < 0.01, "{}", gap_at(&ws, cx, last));
+}

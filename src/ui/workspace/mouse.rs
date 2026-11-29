@@ -5,13 +5,25 @@ use gpui::{Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Mous
 use super::{Drag, FinishShape, Layer, Pending, SegTool, ShapeTool, Workspace};
 use crate::geom::path::{Arc, body_heading, travel_heading};
 use crate::geom::shape::is_convex;
-use crate::geom::{Path, Pose, SegmentKind, Shape, Vec2, vec2};
+use crate::geom::snap::{self, Snap};
+use crate::geom::{Path, Pose, Segment, SegmentKind, Shape, Vec2, vec2};
 use crate::model::{Obstacle, Region, RegionColor};
 use crate::ui::canvas::{self, HIT_RADIUS, Handle, Preview, Selection, ShapeHandle, Xform};
 use crate::ui::dock::Side;
 use crate::ui::fields::Unit;
 
 const ANGLE_SNAP: f64 = PI / 12.;
+/// How close (screen px) the pointer must be to a region point or edge (measuring).
+const REGION_CAPTURE_PX: f64 = 10.;
+/// How close (screen px) the robot must come to touching a region to snap against it.
+const ROBOT_CAPTURE_PX: f64 = 20.;
+
+/// The robot snapped flat against region `region`: its centre and heading.
+pub(super) struct Flush {
+    pub point: Vec2,
+    pub heading: f64,
+    pub region: usize,
+}
 
 fn snap_angle(a: f64) -> f64 {
     (a / ANGLE_SNAP).round() * ANGLE_SNAP
@@ -26,25 +38,135 @@ impl Workspace {
         vec2((p.x / self.snap).round() * self.snap, (p.y / self.snap).round() * self.snap)
     }
 
-    /// Where the waypoint tool would place a point: Shift snaps the direction
-    /// from the current end to 15° steps, otherwise grid snap.
-    fn waypoint_target(&self, world: Vec2, m: &Modifiers) -> Vec2 {
+    /// Visible regions that can be snapped to, with their index in the map.
+    fn snap_targets(&self) -> Vec<(usize, &Shape)> {
+        self.doc.map.regions.iter().enumerate().filter(|(_, r)| !r.hidden).map(|(i, r)| (i, &r.shape)).collect()
+    }
+
+    /// The shape of region `i`.
+    pub(super) fn snap_target(&self, i: usize) -> Option<&Shape> {
+        self.doc.map.regions.get(i).map(|r| &r.shape)
+    }
+
+    fn region_snap_active(&self, m: &Modifiers) -> bool {
+        self.region_snap && !m.alt && self.view.zoom > 0.
+    }
+
+    /// Measurement snap: a region's own corners, edge midpoints and centre,
+    /// or its edges, when the pointer is within the capture distance.
+    pub(super) fn region_snap(&self, world: Vec2, m: &Modifiers) -> Option<Snap> {
+        if !self.region_snap_active(m) {
+            return None;
+        }
+        snap::snap(world, &self.snap_targets(), 0., REGION_CAPTURE_PX / self.view.zoom)
+    }
+
+    /// Region snap if it applies, otherwise grid snap.
+    fn snap_to_regions(&self, world: Vec2, m: &Modifiers) -> Vec2 {
+        self.region_snap(world, m).map_or_else(|| self.snap_point(world, m), |s| s.point)
+    }
+
+    /// Waypoint snap: if the robot, turned by the smallest angle that lays one
+    /// of its sides flat against a region's nearest edge, comes within the
+    /// capture distance of touching that region (with the gap), returns its
+    /// centre and heading there. `heading_at` gives the arrival heading for a
+    /// position.
+    pub(super) fn robot_snap_flush(&self, world: Vec2, m: &Modifiers, heading_at: impl Fn(Vec2) -> f64) -> Option<Flush> {
+        if !self.region_snap_active(m) {
+            return None;
+        }
+        let capture = ROBOT_CAPTURE_PX / self.view.zoom;
+        let gap = self.region_snap_margin;
+        let body = |theta: f64| self.doc.robot.corners(Pose { x: 0., y: 0., theta }).to_vec();
+        let flush_at = |shape: &Shape, p: Vec2| Some(snap::flush_heading(snap::nearest_edge_normal(shape, p)?, heading_at(p)));
+
+        // The closest region whose flush pose is within reach.
+        let (region, shape, mut point) = self
+            .snap_targets()
+            .into_iter()
+            .filter_map(|(i, shape)| {
+                let only = [(i, shape)];
+                let s = snap::snap_robot(world, &body(flush_at(shape, world)?), &only, gap, capture)?;
+                Some((i, shape, s.point))
+            })
+            .min_by(|a, b| a.2.distance(world).total_cmp(&b.2.distance(world)))?;
+
+        // Snapping moves the point, which changes the arrival and so the
+        // flush heading, which moves the contact: settle against that region
+        // without the capture limit (the contact may move just out of reach).
+        let only = [(region, shape)];
+        let mut heading = flush_at(shape, point)?;
+        for _ in 0..12 {
+            heading = flush_at(shape, point)?;
+            let next = snap::snap_robot(world, &body(heading), &only, gap, f64::INFINITY)?.point;
+            let settled = next.distance(point) < 1e-3;
+            point = next;
+            if settled {
+                break;
+            }
+        }
+        Some(Flush { point, heading, region })
+    }
+
+    /// Adds the turn in place that brings the end of `path` to `heading`.
+    fn align(path: &mut Path, heading: Option<f64>) {
+        if let Some(h) = heading {
+            let turn = crate::geom::vec::wrap_angle(h - path.end_pose().theta);
+            if turn.abs() > 1e-3 {
+                path.segments.push(Segment::turn(turn, 0., false));
+            }
+        }
+    }
+
+    /// Heading the robot would have at `p` if the next waypoint went there.
+    pub(super) fn arrival_heading(&self, p: Vec2) -> f64 {
+        let Some(path) = self.active() else { return 0. };
+        let mut next = Path::new("", path.end_pose());
+        self.append(&mut next, p);
+        next.end_pose().theta
+    }
+
+    /// Heading at waypoint `index` of path `pi` if it were moved to `p`.
+    pub(super) fn dragged_heading(&self, pi: usize, index: usize, p: Vec2) -> f64 {
+        let mut path = self.doc.paths[pi].clone();
+        match index {
+            0 => path.start.set_pos(p),
+            i => match &mut path.segments[i - 1].kind {
+                SegmentKind::Straight { to } => *to = p,
+                SegmentKind::Hermite { to, .. } => to.set_pos(p),
+                SegmentKind::Turn { .. } => {}
+            },
+        }
+        path.fix_auto_turns();
+        path.poses()[index].theta
+    }
+
+    /// Where the waypoint tool would place a point, and the heading to turn
+    /// to there when the robot snapped flat against a region. Shift snaps the
+    /// direction from the current end to 15° steps; otherwise region or grid snap.
+    fn waypoint_target(&self, world: Vec2, m: &Modifiers) -> (Vec2, Option<f64>) {
         if m.shift
             && let Some(path) = self.active()
         {
             let end = path.end_pose().pos();
             let d = world - end;
-            return end + Vec2::from_angle(snap_angle(d.angle())) * d.length();
+            return (end + Vec2::from_angle(snap_angle(d.angle())) * d.length(), None);
         }
-        self.snap_point(world, m)
+        // A turn in place doesn't move the robot, so there's nothing to snap.
+        if self.seg_tool != SegTool::TurnInPlace
+            && let Some(flush) = self.robot_snap_flush(world, m, |p| self.arrival_heading(p))
+        {
+            return (flush.point, Some(flush.heading));
+        }
+        (self.snap_point(world, m), None)
     }
 
     /// End of a measurement: Shift keeps it horizontal, vertical or diagonal
     /// (45° steps) by projecting the pointer onto the nearest such line;
-    /// otherwise grid snap.
+    /// otherwise region or grid snap.
     fn measure_end(&self, from: Vec2, world: Vec2, m: &Modifiers) -> Vec2 {
         if !m.shift {
-            return self.snap_point(world, m);
+            return self.snap_to_regions(world, m);
         }
         let d = world - from;
         let step = PI / 4.;
@@ -102,7 +224,7 @@ impl Workspace {
         {
             self.selection = Selection::Waypoint { path: ai, index: canvas::handle_waypoint(h) };
             self.begin_drag_edit();
-            self.drag = Drag::Handle { path: ai, handle: h };
+            self.drag = Drag::Handle { path: ai, handle: h, inserted: false };
             cx.notify();
             return;
         }
@@ -126,7 +248,7 @@ impl Workspace {
                     self.pending = None;
                 }
                 None => {
-                    let p = self.snap_point(world, &e.modifiers);
+                    let p = self.snap_to_regions(world, &e.modifiers);
                     self.measure = Some((p, p));
                     self.drag = Drag::Measure;
                 }
@@ -176,12 +298,12 @@ impl Workspace {
     }
 
     fn place_waypoint(&mut self, world: Vec2, m: &Modifiers) {
-        let target = self.waypoint_target(world, m);
+        let (target, flush) = self.waypoint_target(world, m);
         let before = self.doc.clone();
         match self.active_path {
             None => {
                 let n = self.doc.paths.len() + 1;
-                self.doc.paths.push(Path::new(format!("Path {n}"), Pose::new(target, 0.)));
+                self.doc.paths.push(Path::new(format!("Path {n}"), Pose::new(target, flush.unwrap_or(0.))));
                 let i = self.doc.paths.len() - 1;
                 self.active_path = Some(i);
                 self.selection = Selection::Waypoint { path: i, index: 0 };
@@ -189,6 +311,7 @@ impl Workspace {
             Some(ai) => {
                 let mut path = self.doc.paths[ai].clone();
                 self.append(&mut path, target);
+                Self::align(&mut path, flush);
                 let index = path.segments.len();
                 self.doc.paths[ai] = path;
                 self.selection = Selection::Waypoint { path: ai, index };
@@ -305,9 +428,10 @@ impl Workspace {
                 self.auto_fit = false;
                 self.drag = Drag::Pan { last: mouse };
             }
-            Drag::Handle { path, handle } => {
+            Drag::Handle { path, handle, inserted } => {
                 if let Some(x) = x {
-                    self.drag_handle(path, handle, x.to_world(mouse), &e.modifiers);
+                    let inserted = self.drag_handle(path, handle, x.to_world(mouse), &e.modifiers, inserted);
+                    self.drag = Drag::Handle { path, handle, inserted };
                     self.refresh(cx);
                 }
             }
@@ -482,18 +606,27 @@ impl Workspace {
         Some(shape)
     }
 
-    fn drag_handle(&mut self, ai: usize, h: Handle, world: Vec2, m: &Modifiers) {
-        let snapped = self.snap_point(world, m);
+    /// Drags handle `h`; returns whether a lining-up turn after the dragged
+    /// waypoint is now inserted (`inserted`: whether it was before).
+    fn drag_handle(&mut self, ai: usize, h: Handle, world: Vec2, m: &Modifiers, inserted: bool) -> bool {
+        let flush = match h {
+            Handle::Pose(i) => self.robot_snap_flush(world, m, |p| self.dragged_heading(ai, i, p)),
+            _ => None,
+        };
+        let snapped = flush.as_ref().map_or_else(|| self.snap_point(world, m), |f| f.point);
+        let start_theta = self.drag_snapshot.as_ref().and_then(|d| d.paths.get(ai)).map(|p| p.start.theta);
+        let inserted = match h {
+            Handle::Pose(i) => self.line_up(ai, i, snapped, flush.map(|f| f.heading), start_theta, inserted),
+            _ => inserted,
+        };
+        if matches!(h, Handle::Pose(_)) {
+            return inserted;
+        }
         let path = &mut self.doc.paths[ai];
         let poses = path.poses();
         let heading = |a: f64| if m.shift { snap_angle(a) } else { a };
         match h {
-            Handle::Pose(0) => path.start.set_pos(snapped),
-            Handle::Pose(i) => match &mut path.segments[i - 1].kind {
-                SegmentKind::Straight { to } => *to = snapped,
-                SegmentKind::Hermite { to, .. } => to.set_pos(snapped),
-                SegmentKind::Turn { .. } => {}
-            },
+            Handle::Pose(_) => {}
             Handle::StartHeading => {
                 path.start.theta = heading((world - path.start.pos()).angle());
             }
@@ -549,6 +682,63 @@ impl Workspace {
                 }
             }
         }
+        inserted
+    }
+
+    /// Moves waypoint `i` of path `ai` to `pos`. With `heading` (snapped flat
+    /// against a region) the robot turns to it there: the start pose takes it
+    /// directly; later waypoints get a turn in place right after them, reusing
+    /// one that's there or inserting one. Unsnapping removes an inserted turn
+    /// and restores the start's heading (`start_theta`, from before the drag).
+    fn line_up(
+        &mut self,
+        ai: usize,
+        i: usize,
+        pos: Vec2,
+        heading: Option<f64>,
+        start_theta: Option<f64>,
+        mut inserted: bool,
+    ) -> bool {
+        let path = &mut self.doc.paths[ai];
+        if i == 0 {
+            path.start.set_pos(pos);
+            if let Some(theta) = heading.or(start_theta) {
+                path.start.theta = theta;
+            }
+            return inserted;
+        }
+        match &mut path.segments[i - 1].kind {
+            SegmentKind::Straight { to } => *to = pos,
+            SegmentKind::Hermite { to, .. } => to.set_pos(pos),
+            SegmentKind::Turn { .. } => {}
+        }
+        path.fix_auto_turns();
+        let here = path.poses()[i].theta;
+        let next_turn = path.segments.get_mut(i).and_then(|seg| match &mut seg.kind {
+            SegmentKind::Turn { angle, radius, auto: false } if radius.abs() < 1e-6 => Some(angle),
+            _ => None,
+        });
+        match (heading, next_turn) {
+            // Already flush: a turn this drag added has nothing left to do.
+            (Some(h), Some(_)) if inserted && crate::geom::vec::wrap_angle(h - here).abs() <= 1e-3 => {
+                path.segments.remove(i);
+                inserted = false;
+            }
+            (Some(h), Some(angle)) => *angle = crate::geom::vec::wrap_angle(h - here),
+            (Some(h), None) => {
+                let turn = crate::geom::vec::wrap_angle(h - here);
+                if turn.abs() > 1e-3 {
+                    path.segments.insert(i, Segment::turn(turn, 0., false));
+                    inserted = true;
+                }
+            }
+            (None, Some(_)) if inserted => {
+                path.segments.remove(i);
+                inserted = false;
+            }
+            _ => {}
+        }
+        inserted
     }
 
     /// Overlay for the current tool and hover position.
@@ -574,7 +764,9 @@ impl Workspace {
         {
             let mut ghost = path.clone();
             let from = ghost.segments.len();
-            self.append(&mut ghost, self.waypoint_target(hover, &self.modifiers));
+            let (target, flush) = self.waypoint_target(hover, &self.modifiers);
+            self.append(&mut ghost, target);
+            Self::align(&mut ghost, flush);
             if ghost.segments.len() > from {
                 return Preview::Ghost { path: ghost, from };
             }

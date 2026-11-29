@@ -30,6 +30,7 @@ build.rs           embeds every file in assets/templates/ (generates TEMPLATE_FI
     shape.rs       Shape: Rect | Circle | Polygon (convex)
     footprint.rs   Robot footprint and in-place sweep radius
     collision.rs   SAT clearance vs walls/obstacles → Report
+    snap.rs        region snap: robot contact outlines (Minkowski) + point/edge snap
   model/           documents and files, no gpui
     map.rs         Map, Obstacle, Region, RegionColor, Origin
     project.rs     Doc (map + robot + paths, the undo unit), Project JSON file

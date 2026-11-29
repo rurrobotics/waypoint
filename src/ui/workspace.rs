@@ -125,7 +125,9 @@ const SNAP_STEPS: [f64; 6] = [0., 1., 5., 10., 50., 100.];
 enum Drag {
     None,
     Pan { last: Vec2 },
-    Handle { path: usize, handle: Handle },
+    /// `inserted`: this drag added the turn in place after the waypoint
+    /// that lines the robot up with a region (removed again on unsnapping).
+    Handle { path: usize, handle: Handle, inserted: bool },
     Object { last: Vec2 },
     /// Resizing or rotating the selected shape; `start` is the shape when
     /// the drag began and `angle` the pointer's angle around its centre then.
@@ -174,6 +176,10 @@ pub struct Workspace {
     auto_turn: bool,
     snap: f64,
     show_sweep: bool,
+    /// Snap waypoints and measurements to region outlines offset by
+    /// `region_snap_margin` (mm; negative is outside the region).
+    region_snap: bool,
+    region_snap_margin: f64,
 
     active_path: Option<usize>,
     selection: Selection,
@@ -240,6 +246,8 @@ impl Workspace {
             auto_turn: true,
             snap: 10.,
             show_sweep: true,
+            region_snap: false,
+            region_snap_margin: 50.,
             active_path: None,
             selection: Selection::None,
             drag: Drag::None,
@@ -400,6 +408,40 @@ impl Workspace {
             .ok();
         });
         self.svg_background = Some(SvgBackground { source, image: None, _task: task });
+    }
+
+    /// What to highlight while a waypoint or measurement is about to snap to
+    /// a region: that region's offset outline and the snap point.
+    fn snap_hint(&self) -> Option<canvas::SnapHint> {
+        let hover = self.hover?;
+        let m = &self.modifiers;
+        // Waypoints: the robot pushed against a region.
+        let robot = match (&self.drag, self.pending) {
+            (Drag::Handle { path, handle: Handle::Pose(i), .. }, _) => {
+                Some(self.robot_snap_flush(hover, m, |p| self.dragged_heading(*path, *i, p)))
+            }
+            (Drag::None, Some(Pending::DrawPath)) if self.seg_tool != SegTool::TurnInPlace && !m.shift => {
+                Some(self.robot_snap_flush(hover, m, |p| self.arrival_heading(p)))
+            }
+            _ => None,
+        };
+        if let Some(found) = robot {
+            let flush = found?;
+            let shape = self.snap_target(flush.region)?;
+            let pose = crate::geom::Pose::new(flush.point, flush.heading);
+            return Some(canvas::SnapHint {
+                // The line the robot is held against: the region grown by the gap.
+                outline: crate::geom::snap::outline(shape, -self.region_snap_margin),
+                point: flush.point,
+                footprint: Some(self.doc.robot.corners(pose).to_vec()),
+            });
+        }
+        // Measurements: the region's own corners, midpoints, centre and edges.
+        if self.pending == Some(Pending::Measure) || matches!(self.drag, Drag::Measure) {
+            let snap = self.region_snap(hover, m)?;
+            return Some(canvas::SnapHint { outline: None, point: snap.point, footprint: None });
+        }
+        None
     }
 
     fn xform(&self) -> Option<Xform> {
@@ -661,6 +703,19 @@ impl Workspace {
                     cx.notify();
                 }),
             ))
+            .child(
+                icon_button(
+                    "region-snap",
+                    Icon::SquareDashed,
+                    "Snap the robot to regions (gap in Settings → Map)",
+                    self.region_snap,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.region_snap = !this.region_snap;
+                    cx.notify();
+                })),
+            )
             .child(
                 icon_button(
                     "sweep",
@@ -937,6 +992,7 @@ impl Render for Workspace {
         }
 
         self.ensure_svg_background(cx);
+        let snap_hint = self.snap_hint();
         let preview = self.preview();
         self.ensure_analysis();
         let analysis = self.analysis.as_ref().unwrap();
@@ -950,6 +1006,7 @@ impl Render for Workspace {
             report: analysis.report.clone(),
             show_sweep: self.show_sweep,
             preview,
+            snap_hint,
         };
 
         let toolbar = self.render_toolbar(&t, cx);

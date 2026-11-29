@@ -2,9 +2,13 @@
 //! and the general settings (robot, environment, project) in tabs.
 
 use gpui::{
-    Context, CursorStyle, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Stateful, Window, anchored,
-    deferred, div, point, prelude::*, px, relative,
+    Context, EntityId, CursorStyle, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Stateful, Window, anchored,
+    deferred, div, auto, canvas, point, prelude::*, px,
 };
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use super::{Drag, ExportJson, OpenProject, SaveProject, SaveProjectAs, Workspace};
 use crate::assets::Icon;
@@ -12,11 +16,53 @@ use crate::geom::{SegmentKind, Shape};
 use crate::model::{Origin, template};
 use crate::theme::{FONT_MONO, FONT_SANS, RADIUS, Theme, alpha};
 use crate::ui::canvas::{self, Selection};
-use crate::ui::dock::{PanelId, Side};
+use crate::ui::dock::{PanelId, Side, allocate};
 use crate::ui::fields::Field;
 use crate::ui::widgets::{
     button_icon, chip, chip_icon, icon, icon_button, label, primary_button, section, section_title, tooltip,
 };
+
+/// Height of a panel header.
+const HEADER_H: f32 = 32.;
+/// Bottom padding under a panel's content.
+const BODY_PAD_BOTTOM: f32 = 12.;
+
+/// Sizes measured while painting, used by the next frame's layout: how tall
+/// each panel's content is, and how tall each dock is.
+#[derive(Default)]
+pub(super) struct Metrics {
+    content: HashMap<PanelId, f32>,
+    dock: [f32; 2],
+}
+
+/// Where a panel sits in its dock.
+struct Slot {
+    /// Its share of the dock; `None` when folded.
+    share: Option<f32>,
+    /// Its height in px once the dock has been measured.
+    height: Option<f32>,
+    top_border: bool,
+    bottom_border: bool,
+}
+
+/// An invisible element covering its parent that reports the parent's height.
+fn measure(
+    metrics: &Rc<RefCell<Metrics>>,
+    view: EntityId,
+    set: impl Fn(&mut Metrics, f32) -> bool + 'static,
+) -> impl IntoElement {
+    let metrics = metrics.clone();
+    canvas(
+        move |bounds, _, cx| {
+            if set(&mut metrics.borrow_mut(), f32::from(bounds.size.height)) {
+                cx.notify(view);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
 
 /// Outline groups that can be collapsed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -228,6 +274,7 @@ impl Workspace {
             });
         }
         let mut col = div()
+            .relative()
             .flex()
             .flex_col()
             .flex_none()
@@ -245,26 +292,55 @@ impl Workspace {
             .filter(|(p, _)| !self.layout.is_folded(**p))
             .map(|(_, s)| s)
             .sum();
+        // Once the dock and the contents are measured, every open panel gets
+        // its content height, with spare or missing height shared by `allocate`.
+        let open: Vec<usize> = (0..dock.panels.len()).filter(|&k| !self.layout.is_folded(dock.panels[k])).collect();
+        let heights: Option<Vec<f32>> = {
+            let m = self.metrics.borrow();
+            let dock_h = m.dock[side as usize];
+            let wanted: Option<Vec<(f32, f32)>> = open
+                .iter()
+                .map(|&k| {
+                    let c = m.content.get(&dock.panels[k])?;
+                    Some((HEADER_H + c + BODY_PAD_BOTTOM, dock.shares[k]))
+                })
+                .collect();
+            let handles = (1..dock.panels.len())
+                .filter(|&k| !self.layout.is_folded(dock.panels[k]) && !self.layout.is_folded(dock.panels[k - 1]))
+                .count() as f32;
+            let folded_h = (dock.panels.len() - open.len()) as f32 * HEADER_H;
+            wanted.filter(|_| dock_h > 0.).map(|w| allocate(dock_h - folded_h - handles, &w))
+        };
         for (k, (&panel, &share)) in dock.panels.iter().zip(&dock.shares).enumerate() {
             let folded = self.layout.is_folded(panel);
             if k > 0 && !folded && !self.layout.is_folded(dock.panels[k - 1]) {
                 col = col.child(self.split_handle(side, k - 1, t, cx));
             }
-            let share = (!folded).then(|| share / open_total.max(1e-6));
-            // A folded panel is framed top and bottom; skip the top line when the
-            // panel above is folded too, so the two don't make a double line.
-            let top_border = folded && (k == 0 || !self.layout.is_folded(dock.panels[k - 1]));
-            // A folded panel at the very bottom of a full dock sits on the status
-            // bar's own line, so it drops its bottom border.
-            let bottom_border = !(folded && k + 1 == dock.panels.len() && open_total > 0.);
-            col = col.child(self.render_panel(panel, side, share, (top_border, bottom_border), t, cx));
+            let slot = Slot {
+                share: (!folded).then(|| share / open_total.max(1e-6)),
+                height: heights.as_ref().and_then(|h| Some(h[open.iter().position(|&o| o == k)?])),
+                // A folded panel is framed top and bottom; skip the top line when
+                // the panel above is folded too, so the two don't make a double line.
+                top_border: folded && (k == 0 || !self.layout.is_folded(dock.panels[k - 1])),
+                // A folded panel at the very bottom of a full dock sits on the
+                // status bar's own line, so it drops its bottom border.
+                bottom_border: !(folded && k + 1 == dock.panels.len() && open_total > 0.),
+            };
+            col = col.child(self.render_panel(panel, side, slot, t, cx));
         }
+        let view = cx.entity_id();
+        let col = col.child(measure(&self.metrics, view, move |m, h| {
+            let changed = (m.dock[side as usize] - h).abs() > 0.5;
+            m.dock[side as usize] = h;
+            changed
+        }));
         Some(col)
     }
 
     /// A panel: header (fold chevron, drag grip, title, move button) and,
     /// unless folded (`share` is `None`), its body taking `share` of the dock.
-    fn render_panel(&self, id: PanelId, side: Side, share: Option<f32>, (top_border, bottom_border): (bool, bool), t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn render_panel(&self, id: PanelId, side: Side, slot: Slot, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let Slot { share, height, top_border, bottom_border } = slot;
         let i = match id {
             PanelId::Selected => Icon::Pointer,
             PanelId::Outline => Icon::Layers,
@@ -281,7 +357,7 @@ impl Workspace {
             .flex_none()
             .items_center()
             .gap_2()
-            .h(px(32.))
+            .h(px(HEADER_H))
             .pl_2()
             .pr_1()
             .when(bottom_border, |d| d.border_b_1())
@@ -327,23 +403,30 @@ impl Workspace {
             PanelId::Environment => self.render_environment(t, cx),
             PanelId::Project => self.render_project(t, cx),
         };
-        div()
-            .flex()
-            .flex_col()
-            .flex_basis(relative(share))
-            .flex_shrink()
-            .min_h_0()
-            .child(header)
-            .child(
-                div()
-                    .id(("panel-body", id as usize))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .pb_3()
-                    .child(body),
-            )
+        let view = cx.entity_id();
+        let content = div().relative().child(body).child(measure(&self.metrics, view, move |m, h| {
+            let old = m.content.insert(id, h);
+            old.is_none_or(|o| (o - h).abs() > 0.5)
+        }));
+        let mut panel = div().flex().flex_col().min_h_0();
+        match height {
+            Some(h) => panel = panel.flex_none().h(px(h)),
+            // Not measured yet: content-sized, spare space by share.
+            None => {
+                panel = panel.flex_basis(auto()).flex_shrink();
+                panel.style().flex_grow = Some(share);
+            }
+        }
+        panel.child(header).child(
+            div()
+                .id(("panel-body", id as usize))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px_3()
+                .pb_3()
+                .child(content),
+        )
     }
 
     pub(super) fn toggle_panel_folded(&mut self, panel: PanelId, cx: &mut Context<Self>) {

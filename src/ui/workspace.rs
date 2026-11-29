@@ -202,6 +202,8 @@ pub struct Workspace {
     auto_fit: bool,
     last_canvas_size: Vec2,
     canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Panel and dock sizes measured last frame (see `panels::Metrics`).
+    metrics: Rc<std::cell::RefCell<panels::Metrics>>,
 
     focus: FocusHandle,
     canvas_focus: FocusHandle,
@@ -269,6 +271,7 @@ impl Workspace {
             auto_fit: true,
             last_canvas_size: Vec2::ZERO,
             canvas_bounds: Rc::new(Cell::new(None)),
+            metrics: Default::default(),
             focus: cx.focus_handle(),
             canvas_focus,
             field_focus,

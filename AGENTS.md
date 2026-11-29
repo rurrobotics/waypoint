@@ -60,6 +60,14 @@ clamp the selection and bump `revision`; `ensure_analysis` caches sampling and
 the collision report per revision. Rendering clones what the canvas needs into
 a `Frame` and paints it in a gpui `canvas` element.
 
+Dock panels are sized from measurements of the previous frame
+(`panels::Metrics`: each panel's content height, each dock's height; a hidden
+`canvas` reports them and notifies on change). `dock::allocate` gives every
+panel its content height, shares spare height by the panels' `shares`, and when
+the dock is too short lets panels that need less than their fair share keep
+their whole content while the others scroll. Until measured, panels fall back
+to content size growing by share.
+
 Interaction has **no modes**: `pending: Option<Pending>` holds a one-shot
 action (draw path / shape / measure). With `None`, the canvas selects and
 drags. Keep it that way; don't reintroduce tool modes.

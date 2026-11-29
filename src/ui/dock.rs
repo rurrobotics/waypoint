@@ -10,6 +10,41 @@ pub const MAX_WIDTH: f32 = 640.;
 /// Smallest share of a dock's height a panel can be resized to.
 const MIN_SHARE: f32 = 0.12;
 
+/// Splits `avail` px of dock height between expanded panels. Each is
+/// `(wanted, weight)`: the height that shows its whole content, and its share
+/// of whatever is spare or short. A panel that needs less than its fair share
+/// keeps its whole content and the rest divide what remains, so panels that
+/// fit never scroll and the ones that don't scroll as little as possible.
+pub fn allocate(avail: f32, panels: &[(f32, f32)]) -> Vec<f32> {
+    let weight = |i: usize| panels[i].1.max(1e-6);
+    let wanted: f32 = panels.iter().map(|p| p.0).sum();
+    if wanted <= avail {
+        let total: f32 = (0..panels.len()).map(weight).sum();
+        return (0..panels.len()).map(|i| panels[i].0 + (avail - wanted) * weight(i) / total).collect();
+    }
+    let mut out = vec![0.; panels.len()];
+    let mut active: Vec<usize> = (0..panels.len()).collect();
+    let mut left = avail;
+    loop {
+        let total: f32 = active.iter().map(|&i| weight(i)).sum();
+        let fits: Vec<usize> = active.iter().copied().filter(|&i| panels[i].0 <= left * weight(i) / total).collect();
+        if fits.is_empty() {
+            for &i in &active {
+                out[i] = left * weight(i) / total;
+            }
+            return out;
+        }
+        for i in fits {
+            out[i] = panels[i].0;
+            left -= panels[i].0;
+            active.retain(|&a| a != i);
+        }
+        if active.is_empty() {
+            return out;
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PanelId {
     Selected,
@@ -339,5 +374,25 @@ mod tests {
         let l = serde_json::from_str::<Layout>(old).unwrap().sanitize();
         assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Environment, PanelId::Project]);
         assert_eq!(l.folded, [PanelId::Environment]);
+    }
+
+    #[test]
+    fn spare_height_goes_by_weight() {
+        let h = allocate(500., &[(100., 1.), (200., 3.)]);
+        assert!((h[0] - 150.).abs() < 1e-3 && (h[1] - 350.).abs() < 1e-3, "{h:?}");
+    }
+
+    #[test]
+    fn a_small_panel_keeps_its_whole_content_when_short() {
+        // The small one needs 100 (under its half of 600): it isn't squeezed.
+        let h = allocate(600., &[(100., 1.), (2000., 1.)]);
+        assert!((h[0] - 100.).abs() < 1e-3 && (h[1] - 500.).abs() < 1e-3, "{h:?}");
+    }
+
+    #[test]
+    fn two_large_panels_split_by_weight() {
+        let h = allocate(600., &[(2000., 1.), (2000., 2.)]);
+        assert!((h[0] - 200.).abs() < 1e-3 && (h[1] - 400.).abs() < 1e-3, "{h:?}");
+        assert!((allocate(100., &[(50., 1.)])[0] - 100.).abs() < 1e-3);
     }
 }

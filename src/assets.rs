@@ -72,7 +72,11 @@ include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
 /// An embedded file by asset path (`icons/…` or `templates/…`).
 pub fn get(path: &str) -> Option<&'static [u8]> {
-    ICON_FILES.iter().chain(TEMPLATE_FILES).find(|(p, _)| *p == path).map(|(_, bytes)| *bytes)
+    ICON_FILES
+        .iter()
+        .chain(TEMPLATE_FILES)
+        .find(|(p, _)| *p == path)
+        .map(|(_, bytes)| *bytes)
 }
 
 pub struct Assets;
@@ -83,7 +87,12 @@ impl AssetSource for Assets {
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Ok(ICON_FILES.iter().chain(TEMPLATE_FILES).filter(|(p, _)| p.starts_with(path)).map(|(p, _)| (*p).into()).collect())
+        Ok(ICON_FILES
+            .iter()
+            .chain(TEMPLATE_FILES)
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| (*p).into())
+            .collect())
     }
 }
 
@@ -95,9 +104,15 @@ mod tests {
     fn every_icon_loads() {
         for (path, _) in ICON_FILES {
             let bytes = Assets.load(path).unwrap().unwrap();
-            assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"), "{path}");
+            assert!(
+                std::str::from_utf8(&bytes).unwrap().contains("<svg"),
+                "{path}"
+            );
         }
         assert!(Assets.load(Icon::Route.path()).unwrap().is_some());
-        assert!(get("templates/default.json").is_some(), "the default template is shipped");
+        assert!(
+            get("templates/default.json").is_some(),
+            "the default template is shipped"
+        );
     }
 }

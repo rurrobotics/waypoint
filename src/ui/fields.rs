@@ -113,7 +113,12 @@ pub enum Outcome {
 
 impl Edit {
     pub fn new(field: Field, text: String) -> Self {
-        Self { field, cursor: text.len(), text, select_all: true }
+        Self {
+            field,
+            cursor: text.len(),
+            text,
+            select_all: true,
+        }
     }
 
     pub fn key(&mut self, ks: &Keystroke) -> Outcome {
@@ -162,7 +167,11 @@ impl Edit {
             "a" if command => self.select_all = true,
             _ if command || m.alt => {}
             _ => {
-                if let Some(ch) = ks.key_char.as_deref().filter(|c| !c.chars().any(char::is_control)) {
+                if let Some(ch) = ks
+                    .key_char
+                    .as_deref()
+                    .filter(|c| !c.chars().any(char::is_control))
+                {
                     if self.select_all {
                         self.clear();
                     }
@@ -183,7 +192,11 @@ impl Edit {
 
 /// Parses a number, accepting a decimal comma.
 pub fn parse_number(s: &str) -> Option<f64> {
-    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
+    s.trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
 }
 
 #[cfg(test)]
@@ -191,7 +204,11 @@ mod tests {
     use super::*;
 
     fn key(k: &str, ch: Option<&str>) -> Keystroke {
-        Keystroke { key: k.into(), key_char: ch.map(Into::into), ..Default::default() }
+        Keystroke {
+            key: k.into(),
+            key_char: ch.map(Into::into),
+            ..Default::default()
+        }
     }
 
     #[test]

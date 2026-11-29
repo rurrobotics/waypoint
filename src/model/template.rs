@@ -24,23 +24,45 @@ pub struct Template {
 /// shipped next to it and becomes an embedded asset path.
 fn parse_shipped(path: &str, bytes: &[u8]) -> Option<Template> {
     let project: Project = serde_json::from_slice(bytes).ok()?;
-    let mut doc = Doc { paths: Vec::new(), ..project.doc };
+    let mut doc = Doc {
+        paths: Vec::new(),
+        ..project.doc
+    };
     if let Some(bg) = &doc.map.background
         && bg.is_relative()
         && !bg.to_string_lossy().starts_with(ASSET_PREFIX)
     {
-        doc.map.background = Some(PathBuf::from(format!("{ASSET_PREFIX}templates/{}", bg.display())));
+        doc.map.background = Some(PathBuf::from(format!(
+            "{ASSET_PREFIX}templates/{}",
+            bg.display()
+        )));
     }
-    let name = format!("{} {}", doc.map.name, doc.map.year).trim().to_string();
-    let name = if path.ends_with("/default.json") { format!("{name} (default)") } else { name };
-    Some(Template { name, file: None, doc })
+    let name = format!("{} {}", doc.map.name, doc.map.year)
+        .trim()
+        .to_string();
+    let name = if path.ends_with("/default.json") {
+        format!("{name} (default)")
+    } else {
+        name
+    };
+    Some(Template {
+        name,
+        file: None,
+        doc,
+    })
 }
 
 /// Templates shipped with the app, the default first.
 pub fn shipped() -> Vec<Template> {
-    let mut files: Vec<_> = TEMPLATE_FILES.iter().filter(|(p, _)| p.ends_with(".json")).collect();
+    let mut files: Vec<_> = TEMPLATE_FILES
+        .iter()
+        .filter(|(p, _)| p.ends_with(".json"))
+        .collect();
     files.sort_by_key(|(p, _)| (!p.ends_with("/default.json"), *p));
-    files.into_iter().filter_map(|(p, bytes)| parse_shipped(p, bytes)).collect()
+    files
+        .into_iter()
+        .filter_map(|(p, bytes)| parse_shipped(p, bytes))
+        .collect()
 }
 
 /// The template new projects start from (`assets/templates/default.json`).
@@ -68,7 +90,14 @@ pub fn list(dir: Option<&FsPath>) -> Vec<Template> {
         .filter_map(|p| {
             let project = Project::load(&p).ok()?;
             let name = p.file_stem()?.to_string_lossy().into_owned();
-            Some(Template { name, file: Some(p), doc: Doc { paths: Vec::new(), ..project.doc } })
+            Some(Template {
+                name,
+                file: Some(p),
+                doc: Doc {
+                    paths: Vec::new(),
+                    ..project.doc
+                },
+            })
         })
         .collect();
     user.sort_by_key(|t| t.name.to_lowercase());
@@ -79,12 +108,30 @@ pub fn list(dir: Option<&FsPath>) -> Vec<Template> {
 /// replacing one with the same name.
 pub fn save(dir: &FsPath, name: &str, doc: &Doc) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let stem: String =
-        name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
+    let stem: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let stem = stem.trim();
-    let file = dir.join(format!("{}.json", if stem.is_empty() { "template" } else { stem }));
-    let doc = Doc { paths: Vec::new(), ..doc.clone() };
-    Project { version: PROJECT_VERSION, doc }.save(&file)?;
+    let file = dir.join(format!(
+        "{}.json",
+        if stem.is_empty() { "template" } else { stem }
+    ));
+    let doc = Doc {
+        paths: Vec::new(),
+        ..doc.clone()
+    };
+    Project {
+        version: PROJECT_VERSION,
+        doc,
+    }
+    .save(&file)?;
     Ok(file)
 }
 
@@ -100,11 +147,28 @@ mod tests {
         assert!(t.doc.paths.is_empty());
         assert!(t.doc.map.width > 0. && t.doc.map.height > 0.);
         // The big team areas don't take part in region snap.
-        let no_snap: Vec<&str> =
-            t.doc.map.regions.iter().filter(|r| !r.snap).map(|r| r.name.as_str()).collect();
-        assert_eq!(no_snap, ["Yellow throne room", "Yellow courtyard", "Blue throne room", "Blue courtyard"]);
+        let no_snap: Vec<&str> = t
+            .doc
+            .map
+            .regions
+            .iter()
+            .filter(|r| !r.snap)
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(
+            no_snap,
+            [
+                "Yellow throne room",
+                "Yellow courtyard",
+                "Blue throne room",
+                "Blue courtyard"
+            ]
+        );
         // Every shipped JSON file must parse.
-        let json = TEMPLATE_FILES.iter().filter(|(p, _)| p.ends_with(".json")).count();
+        let json = TEMPLATE_FILES
+            .iter()
+            .filter(|(p, _)| p.ends_with(".json"))
+            .count();
         assert_eq!(shipped().len(), json);
     }
 
@@ -130,12 +194,17 @@ mod tests {
         doc.map.name = "Eurobot".into();
         doc.map.obstacles.push(Obstacle {
             name: "Ramp".into(),
-            shape: Shape::Rect { center: vec2(1500., 1850.), size: vec2(1200., 300.), rotation: 0. },
+            shape: Shape::Rect {
+                center: vec2(1500., 1850.),
+                size: vec2(1200., 300.),
+                rotation: 0.,
+            },
             hidden: false,
             snap: true,
         });
         doc.robot.width = 280.;
-        doc.paths.push(Path::new("Not part of a template", Pose::default()));
+        doc.paths
+            .push(Path::new("Not part of a template", Pose::default()));
 
         let file = save(&dir, "Eurobot 2026/v2", &doc).unwrap();
         assert_eq!(file.file_name().unwrap(), "Eurobot 2026_v2.json");
@@ -143,7 +212,11 @@ mod tests {
 
         let shipped = shipped().len();
         let all = list(Some(&dir));
-        assert_eq!(all.len(), shipped + 1, "shipped + saved; the broken file is skipped");
+        assert_eq!(
+            all.len(),
+            shipped + 1,
+            "shipped + saved; the broken file is skipped"
+        );
         assert_eq!(all[0], default());
         let t = &all[shipped];
         assert_eq!(t.name, "Eurobot 2026_v2");

@@ -53,7 +53,8 @@ impl Workspace {
         );
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(0) {
-                this.update_in(cx, |this, window, cx| then(this, window, cx)).ok();
+                this.update_in(cx, |this, window, cx| then(this, window, cx))
+                    .ok();
             }
         })
         .detach();
@@ -66,7 +67,12 @@ impl Workspace {
     }
 
     /// Starts an untitled project from a template (after confirming unsaved changes).
-    pub(super) fn new_from_template(&mut self, template: Template, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_from_template(
+        &mut self,
+        template: Template,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.new_menu = false;
         self.confirm_discard(window, cx, move |this, _, cx| {
             this.project_path = None;
@@ -100,7 +106,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn open_project(&mut self, _: &OpenProject, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_project(
+        &mut self,
+        _: &OpenProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.confirm_discard(window, cx, |_, window, cx| {
             let rx = cx.prompt_for_paths(PathPromptOptions {
                 files: true,
@@ -109,8 +120,12 @@ impl Workspace {
                 prompt: Some("Open project".into()),
             });
             cx.spawn_in(window, async move |this, cx| {
-                let Ok(Ok(Some(paths))) = rx.await else { return };
-                let Some(path) = paths.into_iter().next() else { return };
+                let Ok(Ok(Some(paths))) = rx.await else {
+                    return;
+                };
+                let Some(path) = paths.into_iter().next() else {
+                    return;
+                };
                 this.update(cx, |this, cx| this.load_project(path, cx)).ok();
             })
             .detach();
@@ -130,25 +145,39 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn save_project(&mut self, _: &SaveProject, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save_project(
+        &mut self,
+        _: &SaveProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.project_path.clone() {
             Some(path) => self.write_project(path, cx),
             None => self.save_project_as(&SaveProjectAs, window, cx),
         }
     }
 
-    pub(super) fn save_project_as(&mut self, _: &SaveProjectAs, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save_project_as(
+        &mut self,
+        _: &SaveProjectAs,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rx = cx.prompt_for_new_path(&self.dialog_dir(), Some("strategy.json"));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else { return };
             let path = with_extension(path, "json");
-            this.update(cx, |this, cx| this.write_project(path, cx)).ok();
+            this.update(cx, |this, cx| this.write_project(path, cx))
+                .ok();
         })
         .detach();
     }
 
     pub(super) fn write_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let project = Project { version: PROJECT_VERSION, doc: self.doc.clone() };
+        let project = Project {
+            version: PROJECT_VERSION,
+            doc: self.doc.clone(),
+        };
         match project.save(&path) {
             Ok(()) => {
                 self.set_status(format!("Saved {}", file_name(&path)), false);
@@ -168,14 +197,26 @@ impl Workspace {
             prompt: Some("Table image (PNG, JPG or SVG)".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            this.update(cx, |this, cx| this.edit_doc(cx, |d| d.map.background = Some(path))).ok();
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                this.edit_doc(cx, |d| d.map.background = Some(path))
+            })
+            .ok();
         })
         .detach();
     }
 
-    pub(super) fn export_json(&mut self, _: &ExportJson, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn export_json(
+        &mut self,
+        _: &ExportJson,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.doc.paths.is_empty() {
             self.set_status("Nothing to export — draw a path first", true);
             cx.notify();
@@ -203,7 +244,10 @@ impl Workspace {
             let result = std::fs::write(&path, text);
             this.update(cx, |this, cx| {
                 match result {
-                    Ok(()) => this.set_status(format!("Exported {} to {}", exporter.name(), file_name(&path)), false),
+                    Ok(()) => this.set_status(
+                        format!("Exported {} to {}", exporter.name(), file_name(&path)),
+                        false,
+                    ),
                     Err(e) => this.set_status(format!("Export failed: {e}"), true),
                 }
                 cx.notify();
@@ -226,5 +270,8 @@ fn with_extension(path: PathBuf, ext: &str) -> PathBuf {
 }
 
 fn file_name(path: &FsPath) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }

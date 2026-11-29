@@ -21,14 +21,20 @@ pub struct Robot {
 
 impl Default for Robot {
     fn default() -> Self {
-        Self { length: 300., width: 250., offset: Vec2::ZERO, margin: 20. }
+        Self {
+            length: 300.,
+            width: 250.,
+            offset: Vec2::ZERO,
+            margin: 20.,
+        }
     }
 }
 
 impl Robot {
     /// Body corners at `pose`, counter-clockwise.
     pub fn corners(&self, pose: Pose) -> [Vec2; 4] {
-        rect_corners(Vec2::ZERO, vec2(self.length, self.width), 0.).map(|c| pose.to_world(c + self.offset))
+        rect_corners(Vec2::ZERO, vec2(self.length, self.width), 0.)
+            .map(|c| pose.to_world(c + self.offset))
     }
 
     /// Radius of the circle swept by a turn in place.
@@ -47,8 +53,17 @@ mod tests {
 
     #[test]
     fn corners_follow_heading() {
-        let robot = Robot { length: 200., width: 100., offset: Vec2::ZERO, margin: 0. };
-        let c = robot.corners(Pose { x: 1000., y: 500., theta: FRAC_PI_2 });
+        let robot = Robot {
+            length: 200.,
+            width: 100.,
+            offset: Vec2::ZERO,
+            margin: 0.,
+        };
+        let c = robot.corners(Pose {
+            x: 1000.,
+            y: 500.,
+            theta: FRAC_PI_2,
+        });
         let xs: Vec<f64> = c.iter().map(|p| p.x).collect();
         let ys: Vec<f64> = c.iter().map(|p| p.y).collect();
         // Facing +y, the long side runs along y.
@@ -58,7 +73,12 @@ mod tests {
 
     #[test]
     fn sweep_radius_with_offset() {
-        let robot = Robot { length: 200., width: 100., offset: vec2(50., 0.), margin: 0. };
+        let robot = Robot {
+            length: 200.,
+            width: 100.,
+            offset: vec2(50., 0.),
+            margin: 0.,
+        };
         assert!((robot.sweep_radius() - (150f64.hypot(50.))).abs() < 1e-9);
     }
 }

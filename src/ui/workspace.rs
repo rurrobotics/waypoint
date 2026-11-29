@@ -15,10 +15,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Context, CursorStyle, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
-    ImageSource, ObjectFit, Pixels, RenderImage, SharedString, Subscription, Task, Window, actions, canvas, div, img, prelude::*, px,
+    App, Bounds, Context, CursorStyle, FocusHandle, Focusable, FontWeight, ImageSource, KeyBinding,
+    MouseButton, ObjectFit, Pixels, RenderImage, SharedString, Subscription, Task, Window, actions,
+    canvas, div, img, prelude::*, px,
 };
 
+use crate::assets::Icon;
 use crate::geom::collision::{self, Report};
 use crate::geom::{Path, Sample, Shape, Vec2, vec2};
 use crate::model::{Doc, History};
@@ -28,7 +30,6 @@ use crate::ui::background;
 use crate::ui::canvas::{self, Frame, Handle, Selection, ShapeHandle, View, Xform};
 use crate::ui::dock::{Layout, Side};
 use crate::ui::fields::Edit;
-use crate::assets::Icon;
 use crate::ui::widgets::{badge, chip_icon, icon, icon_button, primary_button, tooltip};
 
 /// Sampling step for drawing and collision checking (mm).
@@ -130,19 +131,47 @@ const REGION_GAPS: [f64; 5] = [0., 10., 25., 50., 100.];
 
 enum Drag {
     None,
-    Pan { last: Vec2 },
+    Pan {
+        last: Vec2,
+    },
     /// `inserted`: this drag added the turn in place after the waypoint
     /// that lines the robot up with a region (removed again on unsnapping).
-    Handle { path: usize, handle: Handle, inserted: bool },
-    Object { last: Vec2 },
+    Handle {
+        path: usize,
+        handle: Handle,
+        inserted: bool,
+    },
+    Object {
+        last: Vec2,
+    },
     /// Resizing or rotating the selected shape; `start` is the shape when
     /// the drag began and `angle` the pointer's angle around its centre then.
-    ShapeHandle { handle: ShapeHandle, start: Shape, angle: f64 },
-    Create { start: Vec2, current: Vec2 },
+    ShapeHandle {
+        handle: ShapeHandle,
+        start: Shape,
+        angle: f64,
+    },
+    Create {
+        start: Vec2,
+        current: Vec2,
+    },
     Measure,
-    Scrub { field: crate::ui::fields::Field, start_x: f64, start: f64 },
-    DockWidth { side: Side, start_x: f64, start: f32 },
-    DockSplit { side: Side, index: usize, start_y: f64, start: (f32, f32) },
+    Scrub {
+        field: crate::ui::fields::Field,
+        start_x: f64,
+        start: f64,
+    },
+    DockWidth {
+        side: Side,
+        start_x: f64,
+        start: f32,
+    },
+    DockSplit {
+        side: Side,
+        index: usize,
+        start_y: f64,
+        start: (f32, f32),
+    },
 }
 
 struct Analysis {
@@ -281,7 +310,11 @@ impl Workspace {
             layout: Layout::load(),
             svg_background: None,
             new_menu: false,
-            templates_dir: if cfg!(test) { None } else { crate::model::template::dir() },
+            templates_dir: if cfg!(test) {
+                None
+            } else {
+                crate::model::template::dir()
+            },
             collapsed: HashSet::new(),
             expanded_paths: HashSet::new(),
             status: None,
@@ -360,7 +393,10 @@ impl Workspace {
     }
 
     fn set_status(&mut self, text: impl Into<String>, error: bool) {
-        self.status = Some(Status { text: text.into(), error });
+        self.status = Some(Status {
+            text: text.into(),
+            error,
+        });
     }
 
     fn ensure_analysis(&mut self) -> &Analysis {
@@ -369,7 +405,12 @@ impl Workspace {
             .as_ref()
             .is_none_or(|a| a.revision != self.revision || a.active != self.active_path);
         if stale {
-            let samples: Vec<Vec<Sample>> = self.doc.paths.iter().map(|p| p.sample(ANALYSIS_STEP)).collect();
+            let samples: Vec<Vec<Sample>> = self
+                .doc
+                .paths
+                .iter()
+                .map(|p| p.sample(ANALYSIS_STEP))
+                .collect();
             let obstacles: Vec<_> = self.doc.map.obstacles.iter().map(|o| &o.shape).collect();
             let report = self.active_path.and_then(|i| {
                 Some(collision::check(
@@ -380,7 +421,12 @@ impl Workspace {
                     &obstacles,
                 ))
             });
-            self.analysis = Some(Analysis { revision: self.revision, active: self.active_path, samples, report });
+            self.analysis = Some(Analysis {
+                revision: self.revision,
+                active: self.active_path,
+                samples,
+                report,
+            });
         }
         self.analysis.as_ref().unwrap()
     }
@@ -388,31 +434,45 @@ impl Workspace {
     /// Starts rendering the map's background when it is an SVG that hasn't
     /// been rendered yet. Raster images are drawn by gpui directly.
     fn ensure_svg_background(&mut self, cx: &mut Context<Self>) {
-        let source = self.doc.map.background.clone().filter(|bg| background::is_svg(bg));
+        let source = self
+            .doc
+            .map
+            .background
+            .clone()
+            .filter(|bg| background::is_svg(bg));
         let Some(source) = source else {
             self.svg_background = None;
             return;
         };
-        if self.svg_background.as_ref().is_some_and(|b| b.source == source) {
+        if self
+            .svg_background
+            .as_ref()
+            .is_some_and(|b| b.source == source)
+        {
             return;
         }
         let asset = self.doc.map.background_asset().map(str::to_owned);
         let file = source.clone();
         let task = cx.spawn(async move |this, cx| {
-            let rendered = cx
-                .background_executor()
-                .spawn(async move {
-                    let bytes = match asset {
-                        Some(asset) => crate::assets::get(&asset)
-                            .map(<[u8]>::to_vec)
-                            .ok_or_else(|| anyhow::anyhow!("{asset} is not shipped with the app"))?,
-                        None => std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?,
-                    };
-                    background::render_svg(&bytes, background::MAX_SIDE)
-                })
-                .await;
+            let rendered =
+                cx.background_executor()
+                    .spawn(async move {
+                        let bytes = match asset {
+                            Some(asset) => crate::assets::get(&asset)
+                                .map(<[u8]>::to_vec)
+                                .ok_or_else(|| {
+                                    anyhow::anyhow!("{asset} is not shipped with the app")
+                                })?,
+                            None => std::fs::read(&file)
+                                .with_context(|| format!("reading {}", file.display()))?,
+                        };
+                        background::render_svg(&bytes, background::MAX_SIDE)
+                    })
+                    .await;
             this.update(cx, |this, cx| {
-                let Some(bg) = this.svg_background.as_mut() else { return };
+                let Some(bg) = this.svg_background.as_mut() else {
+                    return;
+                };
                 match rendered {
                     Ok(image) => bg.image = Some(image),
                     Err(e) => this.set_status(format!("Background: {e:#}"), true),
@@ -421,7 +481,11 @@ impl Workspace {
             })
             .ok();
         });
-        self.svg_background = Some(SvgBackground { source, image: None, _task: task });
+        self.svg_background = Some(SvgBackground {
+            source,
+            image: None,
+            _task: task,
+        });
     }
 
     /// What to highlight while a waypoint or measurement is about to snap to
@@ -431,10 +495,17 @@ impl Workspace {
         let m = &self.modifiers;
         // Waypoints: the robot pushed against a region.
         let robot = match (&self.drag, self.pending) {
-            (Drag::Handle { path, handle: Handle::Pose(i), .. }, _) => {
-                Some(self.waypoint_snap(hover, m, |p| self.dragged_heading(*path, *i, p)))
-            }
-            (Drag::None, Some(Pending::DrawPath)) if self.seg_tool != SegTool::TurnInPlace && !m.shift => {
+            (
+                Drag::Handle {
+                    path,
+                    handle: Handle::Pose(i),
+                    ..
+                },
+                _,
+            ) => Some(self.waypoint_snap(hover, m, |p| self.dragged_heading(*path, *i, p))),
+            (Drag::None, Some(Pending::DrawPath))
+                if self.seg_tool != SegTool::TurnInPlace && !m.shift =>
+            {
                 Some(self.waypoint_snap(hover, m, |p| self.arrival_heading(p)))
             }
             _ => None,
@@ -454,7 +525,12 @@ impl Workspace {
         // Measurements: the region's own corners, midpoints, centre and edges.
         if self.pending == Some(Pending::Measure) || matches!(self.drag, Drag::Measure) {
             let snap = self.region_snap(hover, m)?;
-            return Some(canvas::SnapHint { outline: None, point: snap.point, footprint: None, edge_mid: None });
+            return Some(canvas::SnapHint {
+                outline: None,
+                point: snap.point,
+                footprint: None,
+                edge_mid: None,
+            });
         }
         None
     }
@@ -507,7 +583,10 @@ impl Workspace {
         self.polygon.clear();
         self.measure = None;
         self.active_path = Some(path);
-        self.selection = Selection::Waypoint { path, index: self.doc.paths[path].segments.len() };
+        self.selection = Selection::Waypoint {
+            path,
+            index: self.doc.paths[path].segments.len(),
+        };
         self.pending = Some(Pending::DrawPath);
         cx.notify();
     }
@@ -544,13 +623,19 @@ impl Workspace {
                     let seg = segs.remove(index - 1);
                     // A straight takes its auto turn with it.
                     let prev_auto = index >= 2
-                        && matches!(segs[index - 2].kind, crate::geom::SegmentKind::Turn { auto: true, .. });
+                        && matches!(
+                            segs[index - 2].kind,
+                            crate::geom::SegmentKind::Turn { auto: true, .. }
+                        );
                     if matches!(seg.kind, crate::geom::SegmentKind::Straight { .. }) && prev_auto {
                         segs.remove(index - 2);
                         new_index -= 1;
                     }
                 });
-                self.selection = Selection::Waypoint { path, index: new_index };
+                self.selection = Selection::Waypoint {
+                    path,
+                    index: new_index,
+                };
             }
             Selection::Obstacle(i) => {
                 self.edit_doc(cx, |d| {
@@ -572,7 +657,9 @@ impl Workspace {
     fn hidden_flag(doc: &mut Doc, what: Selection) -> Option<&mut bool> {
         match what {
             Selection::None => None,
-            Selection::Path(i) | Selection::Waypoint { path: i, .. } => doc.paths.get_mut(i).map(|p| &mut p.hidden),
+            Selection::Path(i) | Selection::Waypoint { path: i, .. } => {
+                doc.paths.get_mut(i).map(|p| &mut p.hidden)
+            }
             Selection::Obstacle(i) => doc.map.obstacles.get_mut(i).map(|o| &mut o.hidden),
             Selection::Region(i) => doc.map.regions.get_mut(i).map(|r| &mut r.hidden),
         }
@@ -582,7 +669,9 @@ impl Workspace {
     pub(super) fn is_hidden(&self, what: Selection) -> bool {
         match what {
             Selection::None => false,
-            Selection::Path(i) | Selection::Waypoint { path: i, .. } => self.doc.paths.get(i).is_some_and(|p| p.hidden),
+            Selection::Path(i) | Selection::Waypoint { path: i, .. } => {
+                self.doc.paths.get(i).is_some_and(|p| p.hidden)
+            }
             Selection::Obstacle(i) => self.doc.map.obstacles.get(i).is_some_and(|o| o.hidden),
             Selection::Region(i) => self.doc.map.regions.get(i).is_some_and(|r| r.hidden),
         }
@@ -615,7 +704,10 @@ impl Workspace {
     /// Region snap button: off, then each of `REGION_GAPS`, then off again.
     pub(super) fn cycle_region_snap(&mut self, cx: &mut Context<Self>) {
         let next = if self.region_snap {
-            REGION_GAPS.iter().position(|&g| g == self.region_snap_margin).map_or(Some(0), |i| (i + 1 < REGION_GAPS.len()).then_some(i + 1))
+            REGION_GAPS
+                .iter()
+                .position(|&g| g == self.region_snap_margin)
+                .map_or(Some(0), |i| (i + 1 < REGION_GAPS.len()).then_some(i + 1))
         } else {
             Some(0)
         };
@@ -641,7 +733,9 @@ impl Workspace {
         self.edit_doc(cx, |d| {
             let mut flags: Vec<&mut bool> = match group {
                 panels::Group::Paths => d.paths.iter_mut().map(|p| &mut p.hidden).collect(),
-                panels::Group::Obstacles => d.map.obstacles.iter_mut().map(|o| &mut o.hidden).collect(),
+                panels::Group::Obstacles => {
+                    d.map.obstacles.iter_mut().map(|o| &mut o.hidden).collect()
+                }
                 panels::Group::Regions => d.map.regions.iter_mut().map(|r| &mut r.hidden).collect(),
             };
             let hide = flags.iter().any(|h| !**h);
@@ -657,7 +751,11 @@ impl Workspace {
             return;
         }
         self.snap_side = 0;
-        if self.pending.is_some() || !self.polygon.is_empty() || self.measure.is_some() || !matches!(self.drag, Drag::None) {
+        if self.pending.is_some()
+            || !self.polygon.is_empty()
+            || self.measure.is_some()
+            || !matches!(self.drag, Drag::None)
+        {
             self.pending = None;
             self.polygon.clear();
             self.measure = None;
@@ -693,8 +791,16 @@ impl Workspace {
 
     fn render_toolbar(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sep = || div().w(px(1.)).h(px(18.)).mx_1().flex_none().bg(t.border);
-        let region_label = if self.region_snap { format!("{} mm", canvas::format_mm(self.region_snap_margin)) } else { "Off".to_string() };
-        let snap_label = if self.snap == 0. { "Off".to_string() } else { format!("{} mm", canvas::format_mm(self.snap)) };
+        let region_label = if self.region_snap {
+            format!("{} mm", canvas::format_mm(self.region_snap_margin))
+        } else {
+            "Off".to_string()
+        };
+        let snap_label = if self.snap == 0. {
+            "Off".to_string()
+        } else {
+            format!("{} mm", canvas::format_mm(self.snap))
+        };
 
         // "Obstacle □ ○ ⬠": one icon per shape, each starting a one-shot draw.
         let shape_group = |layer: Layer, name: &str, cx: &mut Context<Self>| {
@@ -740,42 +846,79 @@ impl Workspace {
             .child(self.render_file_actions(t, cx))
             .child(sep())
             .child(
-                chip_icon("new-path", Some(Icon::Route), "New path", self.pending == Some(Pending::DrawPath), t)
-                    .h(px(30.))
-                    .tooltip(tooltip("New path (P)"))
-                    .on_click(cx.listener(|this, _, _, cx| this.start(Pending::DrawPath, cx))),
+                chip_icon(
+                    "new-path",
+                    Some(Icon::Route),
+                    "New path",
+                    self.pending == Some(Pending::DrawPath),
+                    t,
+                )
+                .h(px(30.))
+                .tooltip(tooltip("New path (P)"))
+                .on_click(cx.listener(|this, _, _, cx| this.start(Pending::DrawPath, cx))),
             )
             .child(shape_group(Layer::Obstacle, "Obstacle", cx))
             .child(shape_group(Layer::Region, "Region", cx))
             .child(
-                icon_button("measure", Icon::Ruler, "Measure (M)", self.pending == Some(Pending::Measure), t)
-                    .on_click(cx.listener(|this, _, _, cx| this.start(Pending::Measure, cx))),
+                icon_button(
+                    "measure",
+                    Icon::Ruler,
+                    "Measure (M)",
+                    self.pending == Some(Pending::Measure),
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.start(Pending::Measure, cx))),
             )
             .child(div().flex_1())
-            .child(chip_icon("snap", Some(Icon::SquareDashed), &snap_label, self.snap > 0., t).tooltip(tooltip("Grid snap")).on_click(
-                cx.listener(|this, _, _, cx| {
+            .child(
+                chip_icon(
+                    "snap",
+                    Some(Icon::SquareDashed),
+                    &snap_label,
+                    self.snap > 0.,
+                    t,
+                )
+                .tooltip(tooltip("Grid snap"))
+                .on_click(cx.listener(|this, _, _, cx| {
                     let i = SNAP_STEPS.iter().position(|&s| s == this.snap).unwrap_or(0);
                     this.snap = SNAP_STEPS[(i + 1) % SNAP_STEPS.len()];
                     cx.notify();
-                }),
-            ))
-            .child(
-                chip_icon("region-snap", Some(Icon::Magnet), &region_label, self.region_snap, t)
-                    .tooltip(tooltip("Snap the robot to regions, this far from their edge"))
-                    .on_click(cx.listener(|this, _, _, cx| this.cycle_region_snap(cx))),
+                })),
             )
             .child(
-                icon_button("show-background", Icon::Image, "Show the table image", self.show_background, t).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.show_background = !this.show_background;
-                        cx.notify();
-                    }),
-                ),
+                chip_icon(
+                    "region-snap",
+                    Some(Icon::Magnet),
+                    &region_label,
+                    self.region_snap,
+                    t,
+                )
+                .tooltip(tooltip(
+                    "Snap the robot to regions, this far from their edge",
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.cycle_region_snap(cx))),
+            )
+            .child(
+                icon_button(
+                    "show-background",
+                    Icon::Image,
+                    "Show the table image",
+                    self.show_background,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_background = !this.show_background;
+                    cx.notify();
+                })),
             )
             .child(
                 icon_button(
                     "sweep",
-                    if self.show_sweep { Icon::Eye } else { Icon::EyeOff },
+                    if self.show_sweep {
+                        Icon::Eye
+                    } else {
+                        Icon::EyeOff
+                    },
                     "Show robot sweep",
                     self.show_sweep,
                     t,
@@ -785,13 +928,20 @@ impl Workspace {
                     cx.notify();
                 })),
             )
-            .child(icon_button("fit", Icon::Fit, "Fit table (F)", false, t).on_click(cx.listener(|this, _, w, cx| {
-                this.fit_view(&FitView, w, cx)
-            })))
+            .child(
+                icon_button("fit", Icon::Fit, "Fit table (F)", false, t)
+                    .on_click(cx.listener(|this, _, w, cx| this.fit_view(&FitView, w, cx))),
+            )
             .child(sep())
             .child(
-                icon_button("toggle-left-dock", Icon::PanelLeft, "Toggle left panels (Ctrl+B)", self.layout.is_open(Side::Left), t)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_dock(Side::Left, cx))),
+                icon_button(
+                    "toggle-left-dock",
+                    Icon::PanelLeft,
+                    "Toggle left panels (Ctrl+B)",
+                    self.layout.is_open(Side::Left),
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_dock(Side::Left, cx))),
             )
             .child(
                 icon_button(
@@ -823,35 +973,54 @@ impl Workspace {
             .shadow_md()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         for (id, i, label, s) in [
-            ("seg-straight", Icon::MoveRight, "Straight", SegTool::Straight),
-            ("seg-turn", Icon::RotateCw, "Turn in place", SegTool::TurnInPlace),
+            (
+                "seg-straight",
+                Icon::MoveRight,
+                "Straight",
+                SegTool::Straight,
+            ),
+            (
+                "seg-turn",
+                Icon::RotateCw,
+                "Turn in place",
+                SegTool::TurnInPlace,
+            ),
             ("seg-arc", Icon::CornerUpRight, "Arc", SegTool::TurnArc),
             ("seg-hermite", Icon::Spline, "Hermite", SegTool::Hermite),
         ] {
-            bar = bar.child(chip_icon(id, Some(i), label, self.seg_tool == s, t).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.seg_tool = s;
-                    cx.notify();
-                },
-            )));
+            bar = bar.child(
+                chip_icon(id, Some(i), label, self.seg_tool == s, t).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.seg_tool = s;
+                        cx.notify();
+                    },
+                )),
+            );
         }
         bar.child(div().w(px(1.)).h(px(18.)).mx_1().bg(t.border))
-            .child(chip_icon("reverse", Some(Icon::Reverse), "Reverse", self.reverse, t).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.reverse = !this.reverse;
-                    cx.notify();
-                },
-            )))
+            .child(
+                chip_icon("reverse", Some(Icon::Reverse), "Reverse", self.reverse, t).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.reverse = !this.reverse;
+                        cx.notify();
+                    }),
+                ),
+            )
             .child(
                 chip_icon("auto-turn", None, "Auto turn", self.auto_turn, t)
-                    .tooltip(tooltip("Turn in place before a straight that doesn't start aligned"))
+                    .tooltip(tooltip(
+                        "Turn in place before a straight that doesn't start aligned",
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.auto_turn = !this.auto_turn;
                         cx.notify();
                     })),
             )
             .child(div().w(px(1.)).h(px(18.)).mx_1().bg(t.border))
-            .child(primary_button("draw-done", None, "Done", t).on_click(cx.listener(|this, _, _, cx| this.finish_pending(cx))))
+            .child(
+                primary_button("draw-done", None, "Done", t)
+                    .on_click(cx.listener(|this, _, _, cx| this.finish_pending(cx))),
+            )
     }
 
     fn render_file_actions(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -863,27 +1032,50 @@ impl Workspace {
             .child(
                 div()
                     .child(
-                        icon_button("file-new", Icon::FilePlus, "New project from a template (Ctrl+N)", self.new_menu, t)
-                            .on_click(cx.listener(|this, _, w, cx| this.new_project(&NewProject, w, cx))),
+                        icon_button(
+                            "file-new",
+                            Icon::FilePlus,
+                            "New project from a template (Ctrl+N)",
+                            self.new_menu,
+                            t,
+                        )
+                        .on_click(
+                            cx.listener(|this, _, w, cx| this.new_project(&NewProject, w, cx)),
+                        ),
                     )
                     .when(self.new_menu, |d| d.child(self.render_new_menu(t, cx))),
             )
-            .child(icon_button("file-open", Icon::FolderOpen, "Open project (Ctrl+O)", false, t).on_click(cx.listener(|this, _, w, cx| {
-                this.open_project(&OpenProject, w, cx)
-            })))
-            .child(icon_button("file-save", Icon::Save, "Save project (Ctrl+S)", false, t).on_click(cx.listener(|this, _, w, cx| {
-                this.save_project(&SaveProject, w, cx)
-            })))
+            .child(
+                icon_button(
+                    "file-open",
+                    Icon::FolderOpen,
+                    "Open project (Ctrl+O)",
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, w, cx| this.open_project(&OpenProject, w, cx))),
+            )
+            .child(
+                icon_button("file-save", Icon::Save, "Save project (Ctrl+S)", false, t)
+                    .on_click(cx.listener(|this, _, w, cx| this.save_project(&SaveProject, w, cx))),
+            )
             .child(div().w(px(1.)).h(px(18.)).mx_1().bg(t.border))
-            .child(icon_button("undo", Icon::Undo, "Undo (Ctrl+Z)", false, t).on_click(cx.listener(|this, _, w, cx| {
-                this.undo(&Undo, w, cx)
-            })))
-            .child(icon_button("redo", Icon::Redo, "Redo (Ctrl+Shift+Z)", false, t).on_click(cx.listener(|this, _, w, cx| {
-                this.redo(&Redo, w, cx)
-            })))
+            .child(
+                icon_button("undo", Icon::Undo, "Undo (Ctrl+Z)", false, t)
+                    .on_click(cx.listener(|this, _, w, cx| this.undo(&Undo, w, cx))),
+            )
+            .child(
+                icon_button("redo", Icon::Redo, "Redo (Ctrl+Shift+Z)", false, t)
+                    .on_click(cx.listener(|this, _, w, cx| this.redo(&Redo, w, cx))),
+            )
     }
 
-    fn render_canvas(&mut self, t: &Theme, frame: Frame, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_canvas(
+        &mut self,
+        t: &Theme,
+        frame: Frame,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let draw_bar = self.render_draw_bar(t, cx);
         let bounds_cell = self.canvas_bounds.clone();
         let view = self.view;
@@ -892,17 +1084,27 @@ impl Workspace {
         // are loaded by gpui, from the app (shipped templates) or from disk.
         let svg = self.svg_background.as_ref();
         let rendering_svg = self.show_background && svg.is_some_and(|b| b.image.is_none());
-        let background = self.doc.map.background.clone().filter(|_| view.zoom > 0. && self.show_background).and_then(|bg| match svg {
-            Some(b) => b.image.clone().map(ImageSource::from),
-            None => Some(match self.doc.map.background_asset() {
-                Some(asset) => ImageSource::from(asset.to_string()),
-                None => ImageSource::from(bg),
-            }),
-        });
+        let background = self
+            .doc
+            .map
+            .background
+            .clone()
+            .filter(|_| view.zoom > 0. && self.show_background)
+            .and_then(|bg| match svg {
+                Some(b) => b.image.clone().map(ImageSource::from),
+                None => Some(match self.doc.map.background_asset() {
+                    Some(asset) => ImageSource::from(asset.to_string()),
+                    None => ImageSource::from(bg),
+                }),
+            });
         let cursor = match (&self.drag, self.pending) {
-            (Drag::Pan { .. } | Drag::Handle { .. } | Drag::Object { .. } | Drag::ShapeHandle { .. }, _) => {
-                CursorStyle::ClosedHand
-            }
+            (
+                Drag::Pan { .. }
+                | Drag::Handle { .. }
+                | Drag::Object { .. }
+                | Drag::ShapeHandle { .. },
+                _,
+            ) => CursorStyle::ClosedHand,
             (_, None) => CursorStyle::Arrow,
             _ => CursorStyle::Crosshair,
         };
@@ -958,32 +1160,65 @@ impl Workspace {
                 .size_full(),
             )
             .when(self.pending == Some(Pending::DrawPath), |d| {
-                d.child(div().absolute().top_3().left_0().right_0().flex().justify_center().child(draw_bar))
+                d.child(
+                    div()
+                        .absolute()
+                        .top_3()
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(draw_bar),
+                )
             })
             .when(rendering_svg, |d| {
-                d.child(div().absolute().bottom_3().left_0().right_0().flex().justify_center().child(badge(
-                    "Rendering table…".into(),
-                    false,
-                    t.accent,
-                    t.accent_fg,
-                    t,
-                )))
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_3()
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(badge(
+                            "Rendering table…".into(),
+                            false,
+                            t.accent,
+                            t.accent_fg,
+                            t,
+                        )),
+                )
             })
     }
 
     fn render_status(&mut self, t: &Theme) -> impl IntoElement + use<> {
-        let hover = self.hover.map(|p| format!("X {:>6}  Y {:>6}", canvas::format_mm(p.x), canvas::format_mm(p.y)));
+        let hover = self.hover.map(|p| {
+            format!(
+                "X {:>6}  Y {:>6}",
+                canvas::format_mm(p.x),
+                canvas::format_mm(p.y)
+            )
+        });
         let snapped = self.snap_hint().is_some_and(|h| h.footprint.is_some());
         let hint = match self.pending {
-            _ if snapped => "Snapped to a region · ↑/↓ turns another side to it · Alt skips snapping",
-            None => "Drag handles or shapes · wheel zooms · right-drag pans",
-            Some(Pending::DrawPath) if self.active_path.is_none() => "Click to place the start of the path",
-            Some(Pending::DrawPath) => "Click to add waypoints · Shift snaps 15° · Enter or double-click finishes",
-            Some(Pending::Shape { kind: ShapeTool::Polygon, .. }) => {
-                "Click vertices · Enter or double-click closes (convex only)"
+            _ if snapped => {
+                "Snapped to a region · ↑/↓ turns another side to it · Alt skips snapping"
             }
+            None => "Drag handles or shapes · wheel zooms · right-drag pans",
+            Some(Pending::DrawPath) if self.active_path.is_none() => {
+                "Click to place the start of the path"
+            }
+            Some(Pending::DrawPath) => {
+                "Click to add waypoints · Shift snaps 15° · Enter or double-click finishes"
+            }
+            Some(Pending::Shape {
+                kind: ShapeTool::Polygon,
+                ..
+            }) => "Click vertices · Enter or double-click closes (convex only)",
             Some(Pending::Shape { .. }) => "Drag to draw · Shift makes it square",
-            Some(Pending::Measure) if self.measure.is_some() => "Click the end point · Shift keeps it horizontal, vertical or diagonal",
+            Some(Pending::Measure) if self.measure.is_some() => {
+                "Click the end point · Shift keeps it horizontal, vertical or diagonal"
+            }
             Some(Pending::Measure) => "Click the start point (or drag)",
         };
         let zoom = format!("{:.0}%", self.view.zoom * 100.);
@@ -991,11 +1226,19 @@ impl Workspace {
             .project_path
             .as_ref()
             .and_then(|p| p.file_name())
-            .map_or_else(|| "Untitled".to_string(), |n| n.to_string_lossy().into_owned());
+            .map_or_else(
+                || "Untitled".to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
         let project = format!("{name}{}", if self.dirty { " •" } else { "" });
         let active = self.active_path;
-        let length = self.active().map(|p| format!("{:.3} m", p.length() / 1000.));
-        let gaps = self.active().map(|p| p.discontinuities().len()).unwrap_or(0);
+        let length = self
+            .active()
+            .map(|p| format!("{:.3} m", p.length() / 1000.));
+        let gaps = self
+            .active()
+            .map(|p| p.discontinuities().len())
+            .unwrap_or(0);
         let a = self.ensure_analysis();
         let (events, clearance) = match &a.report {
             Some(r) => (r.events, r.min_clearance.map(|(c, _)| c)),
@@ -1013,24 +1256,47 @@ impl Workspace {
             .border_color(t.border)
             .text_size(px(12.))
             .child(div().font_weight(FontWeight::MEDIUM).child(project))
-            .child(div().w(px(150.)).font_family(FONT_MONO).text_size(px(11.)).child(hover.unwrap_or_default()))
+            .child(
+                div()
+                    .w(px(150.))
+                    .font_family(FONT_MONO)
+                    .text_size(px(11.))
+                    .child(hover.unwrap_or_default()),
+            )
             .child(div().text_color(t.muted).truncate().child(hint))
             .child(div().flex_1())
             .when_some(self.status.as_ref(), |d, s| {
-                d.child(div().truncate().text_color(if s.error { t.danger } else { t.fg }).child(s.text.clone()))
+                d.child(
+                    div()
+                        .truncate()
+                        .text_color(if s.error { t.danger } else { t.fg })
+                        .child(s.text.clone()),
+                )
             })
             .when(active.is_some(), |d| {
                 d.children(length)
                     .child(badge(
-                        if events == 0 { "clear".into() } else { format!("{events} collision{}", if events == 1 { "" } else { "s" }) },
+                        if events == 0 {
+                            "clear".into()
+                        } else {
+                            format!("{events} collision{}", if events == 1 { "" } else { "s" })
+                        },
                         events > 0,
                         t.danger,
                         t.danger_fg,
                         t,
                     ))
-                    .when_some(clearance, |d, c| d.child(format!("min clearance {} mm", canvas::format_mm(c))))
+                    .when_some(clearance, |d, c| {
+                        d.child(format!("min clearance {} mm", canvas::format_mm(c)))
+                    })
                     .when(gaps > 0, |d| {
-                        d.child(badge(format!("{gaps} heading jump{}", if gaps == 1 { "" } else { "s" }), true, t.warning, t.accent_fg, t))
+                        d.child(badge(
+                            format!("{gaps} heading jump{}", if gaps == 1 { "" } else { "s" }),
+                            true,
+                            t.warning,
+                            t.accent_fg,
+                            t,
+                        ))
                     })
             })
             .child(div().text_color(t.muted).child(zoom))
@@ -1042,7 +1308,10 @@ impl Render for Workspace {
         let t = Theme::get(cx);
 
         if let Some(b) = self.canvas_bounds.get() {
-            let size = vec2(f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
+            let size = vec2(
+                f32::from(b.size.width) as f64,
+                f32::from(b.size.height) as f64,
+            );
             if self.auto_fit && size != self.last_canvas_size && size.x > 0. && size.y > 0. {
                 self.view = View::fit(self.doc.map.size(), size);
             }
@@ -1114,12 +1383,26 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::fit_view))
             .on_action(cx.listener(|this, _: &NewPath, _, cx| this.start(Pending::DrawPath, cx)))
             .on_action(cx.listener(|this, _: &NewObstacle, _, cx| {
-                this.start(Pending::Shape { layer: Layer::Obstacle, kind: ShapeTool::Rect }, cx)
+                this.start(
+                    Pending::Shape {
+                        layer: Layer::Obstacle,
+                        kind: ShapeTool::Rect,
+                    },
+                    cx,
+                )
             }))
             .on_action(cx.listener(|this, _: &NewRegion, _, cx| {
-                this.start(Pending::Shape { layer: Layer::Region, kind: ShapeTool::Rect }, cx)
+                this.start(
+                    Pending::Shape {
+                        layer: Layer::Region,
+                        kind: ShapeTool::Rect,
+                    },
+                    cx,
+                )
             }))
-            .on_action(cx.listener(|this, _: &StartMeasure, _, cx| this.start(Pending::Measure, cx)))
+            .on_action(
+                cx.listener(|this, _: &StartMeasure, _, cx| this.start(Pending::Measure, cx)),
+            )
             .on_action(cx.listener(|this, _: &NextSnapSide, _, cx| this.turn_snap_side(1, cx)))
             .on_action(cx.listener(|this, _: &PrevSnapSide, _, cx| this.turn_snap_side(-1, cx)))
             .on_action(|_: &Quit, _, cx| cx.quit())

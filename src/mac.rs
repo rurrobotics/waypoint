@@ -1,13 +1,17 @@
 //! macOS platform fixes for gpui 0.2.2.
 
-use objc::runtime::{Class, Sel, class_addMethod, class_getInstanceMethod, method_getImplementation};
+use objc::runtime::{
+    Class, Sel, class_addMethod, class_getInstanceMethod, method_getImplementation,
+};
 
 /// gpui's view class only registers `mouseDragged:`, so dragging with the
 /// right or middle button never reaches the app (no mouse moves while panning).
 /// gpui already decodes those events; route them to the same handler. Call
 /// before opening a window (the class is built in a gpui constructor).
 pub fn forward_other_button_drags() {
-    let Some(class) = Class::get("GPUIView") else { return };
+    let Some(class) = Class::get("GPUIView") else {
+        return;
+    };
     // SAFETY: `GPUIView` is registered; the added methods take the same
     // arguments (`self`, `_cmd`, `NSEvent*`) as the one whose handler they reuse.
     unsafe {

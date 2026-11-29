@@ -1,14 +1,14 @@
 use gpui::{Context, Div, KeyDownEvent, MouseButton, MouseDownEvent, Window, div, prelude::*, px};
 
 use super::Workspace;
+use crate::assets::Icon;
 use crate::geom::path::{body_heading, travel_heading};
 use crate::geom::{Path, Pose, Segment, SegmentKind, Shape, Vec2, vec2};
 use crate::model::RegionColor;
 use crate::theme::{FONT_MONO, FONT_SANS, RADIUS, Theme, alpha};
 use crate::ui::canvas::{self, Selection};
 use crate::ui::fields::{Edit, Field, Outcome, Unit, parse_number};
-use crate::assets::Icon;
-use crate::ui::widgets::{chip, label, section, section_title, button_icon, chip_icon};
+use crate::ui::widgets::{button_icon, chip, chip_icon, label, section, section_title};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -23,7 +23,9 @@ impl Workspace {
     /// The selected waypoint's path, index and (for index > 0) segment.
     fn selected_waypoint(&self) -> Option<(usize, usize)> {
         match self.selection {
-            Selection::Waypoint { path, index } if path < self.doc.paths.len() => Some((path, index)),
+            Selection::Waypoint { path, index } if path < self.doc.paths.len() => {
+                Some((path, index))
+            }
             _ => None,
         }
     }
@@ -69,15 +71,22 @@ impl Workspace {
             }
             Field::TurnAngle | Field::TurnRadius => {
                 let (pi, idx) = self.selected_waypoint()?;
-                let SegmentKind::Turn { angle, radius, .. } = d.paths[pi].segments.get(idx.checked_sub(1)?)?.kind
+                let SegmentKind::Turn { angle, radius, .. } =
+                    d.paths[pi].segments.get(idx.checked_sub(1)?)?.kind
                 else {
                     return None;
                 };
-                if f == Field::TurnAngle { deg(angle) } else { radius }
+                if f == Field::TurnAngle {
+                    deg(angle)
+                } else {
+                    radius
+                }
             }
             Field::HermiteT0 | Field::HermiteT1 => {
                 let (pi, idx) = self.selected_waypoint()?;
-                let SegmentKind::Hermite { t0, t1, .. } = d.paths[pi].segments.get(idx.checked_sub(1)?)?.kind else {
+                let SegmentKind::Hermite { t0, t1, .. } =
+                    d.paths[pi].segments.get(idx.checked_sub(1)?)?.kind
+                else {
                     return None;
                 };
                 if f == Field::HermiteT0 { t0 } else { t1 }
@@ -231,7 +240,9 @@ impl Workspace {
     }
 
     fn edit_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(edit) = self.edit.as_mut() else { return };
+        let Some(edit) = self.edit.as_mut() else {
+            return;
+        };
         cx.stop_propagation();
         match edit.key(&e.keystroke) {
             Outcome::Continue => {}
@@ -274,14 +285,22 @@ impl Workspace {
             let reverse = seg.reverse;
             // Where the segment ended, or a point ahead for turns in place.
             let ahead = Vec2::from_angle(travel_heading(start.theta, reverse)) * 300.;
-            let target = if end.pos().distance(start.pos()) < 1. { start.pos() + ahead } else { end.pos() };
+            let target = if end.pos().distance(start.pos()) < 1. {
+                start.pos() + ahead
+            } else {
+                end.pos()
+            };
             let mut tmp = Path::new("", start);
             match kind {
                 Kind::Straight => tmp.segments.push(Segment::straight(target, reverse)),
                 Kind::Turn => {
                     tmp.push_arc_through(target, reverse);
-                    if !matches!(tmp.segments.first().map(|s| &s.kind), Some(SegmentKind::Turn { .. })) {
-                        tmp.segments = vec![Segment::turn(std::f64::consts::FRAC_PI_2, 0., reverse)];
+                    if !matches!(
+                        tmp.segments.first().map(|s| &s.kind),
+                        Some(SegmentKind::Turn { .. })
+                    ) {
+                        tmp.segments =
+                            vec![Segment::turn(std::f64::consts::FRAC_PI_2, 0., reverse)];
                     }
                 }
                 Kind::Hermite => {
@@ -291,7 +310,12 @@ impl Workspace {
                     } else {
                         end.theta
                     };
-                    tmp.segments.push(Segment::hermite(Pose::new(target, theta), len, len, reverse));
+                    tmp.segments.push(Segment::hermite(
+                        Pose::new(target, theta),
+                        len,
+                        len,
+                        reverse,
+                    ));
                 }
             }
             path.segments[si] = tmp.segments.remove(0);
@@ -359,15 +383,30 @@ impl Workspace {
                 .on_click(cx.listener(move |this, _, window, cx| this.start_edit(f, window, cx)))
                 .child(div().truncate().child(value));
         }
-        let boxed = boxed
-            .child(div().flex_1())
-            .child(div().font_family(FONT_SANS).text_color(t.muted).text_size(px(11.)).child(unit.suffix()));
+        let boxed = boxed.child(div().flex_1()).child(
+            div()
+                .font_family(FONT_SANS)
+                .text_color(t.muted)
+                .text_size(px(11.))
+                .child(unit.suffix()),
+        );
 
-        Some(div().flex().items_center().gap_2().child(label).child(boxed))
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(label)
+                .child(boxed),
+        )
     }
 
     pub(super) fn fields(&self, fields: &[Field], t: &Theme, cx: &mut Context<Self>) -> Div {
-        div().flex().flex_col().gap_1().children(fields.iter().filter_map(|&f| self.field_row(f, t, cx)))
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(fields.iter().filter_map(|&f| self.field_row(f, t, cx)))
     }
 
     pub(super) fn info(t: &Theme, name: &str, value: String) -> Div {
@@ -384,12 +423,20 @@ impl Workspace {
         let path = &self.doc.paths[pi];
         let poses = path.poses();
         let mut s = section(t).child(section_title(
-            &if idx == 0 { "Start".to_string() } else { format!("Waypoint {idx}") },
+            &if idx == 0 {
+                "Start".to_string()
+            } else {
+                format!("Waypoint {idx}")
+            },
             t,
         ));
 
         if idx == 0 {
-            return Some(s.child(self.fields(&[Field::PoseX, Field::PoseY, Field::PoseTheta], t, cx)));
+            return Some(s.child(self.fields(
+                &[Field::PoseX, Field::PoseY, Field::PoseTheta],
+                t,
+                cx,
+            )));
         }
         let si = idx - 1;
         let seg = path.segments.get(si)?;
@@ -412,27 +459,32 @@ impl Workspace {
         }
         let reverse = seg.reverse;
         kinds = kinds.child(
-            chip_icon("seg-reverse", Some(Icon::Reverse), "Reverse", reverse, t).on_click(cx.listener(
-                move |this, _, _, cx| {
+            chip_icon("seg-reverse", Some(Icon::Reverse), "Reverse", reverse, t).on_click(
+                cx.listener(move |this, _, _, cx| {
                     this.edit_doc(cx, |d| {
                         let seg = &mut d.paths[pi].segments[si];
                         seg.reverse = !seg.reverse;
                         // Keep a Hermite's end facing the same way of travel.
                         if let SegmentKind::Hermite { to, .. } = &mut seg.kind {
-                            to.theta = crate::geom::vec::wrap_angle(to.theta + std::f64::consts::PI);
+                            to.theta =
+                                crate::geom::vec::wrap_angle(to.theta + std::f64::consts::PI);
                         }
                     })
-                },
-            )),
+                }),
+            ),
         );
         s = s.child(kinds);
 
         let fields: &[Field] = match seg.kind {
             SegmentKind::Straight { .. } => &[Field::PoseX, Field::PoseY],
             SegmentKind::Turn { .. } => &[Field::TurnAngle, Field::TurnRadius],
-            SegmentKind::Hermite { .. } => {
-                &[Field::PoseX, Field::PoseY, Field::PoseTheta, Field::HermiteT0, Field::HermiteT1]
-            }
+            SegmentKind::Hermite { .. } => &[
+                Field::PoseX,
+                Field::PoseY,
+                Field::PoseTheta,
+                Field::HermiteT0,
+                Field::HermiteT1,
+            ],
         };
         s = s.child(self.fields(fields, t, cx));
 
@@ -442,21 +494,26 @@ impl Workspace {
                 div()
                     .flex()
                     .gap_1()
-                    .child(chip_icon("in-place", Some(Icon::RotateCw), "In place", in_place, t).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.edit_doc(cx, |d| {
-                                if let SegmentKind::Turn { radius, auto, .. } = &mut d.paths[pi].segments[si].kind {
-                                    *radius = if in_place { 300. } else { 0. };
-                                    *auto = false;
-                                }
-                            })
-                        }),
-                    ))
+                    .child(
+                        chip_icon("in-place", Some(Icon::RotateCw), "In place", in_place, t)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.edit_doc(cx, |d| {
+                                    if let SegmentKind::Turn { radius, auto, .. } =
+                                        &mut d.paths[pi].segments[si].kind
+                                    {
+                                        *radius = if in_place { 300. } else { 0. };
+                                        *auto = false;
+                                    }
+                                })
+                            })),
+                    )
                     .when(auto && radius == 0., |d| {
                         d.child(chip("auto", "Auto", true, t).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 this.edit_doc(cx, |d| {
-                                    if let SegmentKind::Turn { auto, .. } = &mut d.paths[pi].segments[si].kind {
+                                    if let SegmentKind::Turn { auto, .. } =
+                                        &mut d.paths[pi].segments[si].kind
+                                    {
                                         *auto = false;
                                     }
                                 })
@@ -479,9 +536,18 @@ impl Workspace {
             .child(Self::info(
                 t,
                 "End",
-                format!("{}, {}  {:.1}°", canvas::format_mm(end.x), canvas::format_mm(end.y), end.theta.to_degrees()),
+                format!(
+                    "{}, {}  {:.1}°",
+                    canvas::format_mm(end.x),
+                    canvas::format_mm(end.y),
+                    end.theta.to_degrees()
+                ),
             ))
-            .child(Self::info(t, "Length", format!("{} mm", canvas::format_mm(seg.length(start)))))
+            .child(Self::info(
+                t,
+                "Length",
+                format!("{} mm", canvas::format_mm(seg.length(start))),
+            ))
             .when_some(clearance, |d, c| {
                 let bad = c < self.doc.robot.margin || c <= 0.;
                 d.child(
@@ -493,8 +559,16 @@ impl Workspace {
                 d.child(label(t, "Heading jump at the start — add a turn").text_color(t.warning))
             })
             .child(
-                button_icon("delete-waypoint", Some(Icon::Trash), "Delete waypoint", true, t)
-                    .on_click(cx.listener(|this, _, w, cx| this.delete_selection(&super::DeleteSelection, w, cx))),
+                button_icon(
+                    "delete-waypoint",
+                    Some(Icon::Trash),
+                    "Delete waypoint",
+                    true,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, w, cx| {
+                    this.delete_selection(&super::DeleteSelection, w, cx)
+                })),
             );
         Some(s)
     }
@@ -506,23 +580,27 @@ impl Workspace {
             section(t)
                 .child(section_title("Path", t))
                 .child(self.fields(&[Field::PathName], t, cx))
-                .child(Self::info(t, "Length", format!("{:.3} m", path.length() / 1000.)))
+                .child(Self::info(
+                    t,
+                    "Length",
+                    format!("{:.3} m", path.length() / 1000.),
+                ))
                 .child(Self::info(t, "Segments", path.segments.len().to_string()))
                 .child(
                     button_icon("extend-path", Some(Icon::Plus), "Add waypoints", false, t)
                         .on_click(cx.listener(move |this, _, _, cx| this.extend_path(pi, cx))),
                 )
                 .child(
-                    button_icon("delete-path", Some(Icon::Trash), "Delete path", true, t).on_click(cx.listener(
-                        move |this, _, _, cx| {
+                    button_icon("delete-path", Some(Icon::Trash), "Delete path", true, t).on_click(
+                        cx.listener(move |this, _, _, cx| {
                             this.edit_doc(cx, |d| {
                                 d.paths.remove(pi);
                             });
                             this.active_path = None;
                             this.selection = Selection::None;
                             cx.notify();
-                        },
-                    )),
+                        }),
+                    ),
                 ),
         )
     }
@@ -533,12 +611,29 @@ impl Workspace {
             Selection::Region(i) => Some((i, self.doc.map.regions[i].color)),
             _ => None,
         };
-        let mut s = section(t).child(section_title(if region.is_some() { "Region" } else { "Obstacle" }, t));
+        let mut s = section(t).child(section_title(
+            if region.is_some() {
+                "Region"
+            } else {
+                "Obstacle"
+            },
+            t,
+        ));
         let fields: &[Field] = match shape {
-            Shape::Rect { .. } => {
-                &[Field::ItemName, Field::ShapeCx, Field::ShapeCy, Field::ShapeW, Field::ShapeH, Field::ShapeRotation]
-            }
-            Shape::Circle { .. } => &[Field::ItemName, Field::ShapeCx, Field::ShapeCy, Field::ShapeRadius],
+            Shape::Rect { .. } => &[
+                Field::ItemName,
+                Field::ShapeCx,
+                Field::ShapeCy,
+                Field::ShapeW,
+                Field::ShapeH,
+                Field::ShapeRotation,
+            ],
+            Shape::Circle { .. } => &[
+                Field::ItemName,
+                Field::ShapeCx,
+                Field::ShapeCy,
+                Field::ShapeRadius,
+            ],
             Shape::Polygon { .. } => &[Field::ItemName, Field::ShapeCx, Field::ShapeCy],
         };
         s = s.child(self.fields(fields, t, cx));
@@ -568,14 +663,23 @@ impl Workspace {
         if let Some(on) = self.snaps_to(self.selection) {
             let what = self.selection;
             s = s.child(
-                chip_icon("shape-snap", Some(if on { Icon::Magnet } else { Icon::MagnetOff }), "Snap robot to it", on, t)
-                    .tooltip(crate::ui::widgets::tooltip("Waypoints snap the robot against it when region snap is on"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_snap(what, cx))),
+                chip_icon(
+                    "shape-snap",
+                    Some(if on { Icon::Magnet } else { Icon::MagnetOff }),
+                    "Snap robot to it",
+                    on,
+                    t,
+                )
+                .tooltip(crate::ui::widgets::tooltip(
+                    "Waypoints snap the robot against it when region snap is on",
+                ))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_snap(what, cx))),
             );
         }
         Some(s.child(
-            button_icon("delete-shape", Some(Icon::Trash), "Delete", true, t)
-                .on_click(cx.listener(|this, _, w, cx| this.delete_selection(&super::DeleteSelection, w, cx))),
+            button_icon("delete-shape", Some(Icon::Trash), "Delete", true, t).on_click(
+                cx.listener(|this, _, w, cx| this.delete_selection(&super::DeleteSelection, w, cx)),
+            ),
         ))
     }
 }

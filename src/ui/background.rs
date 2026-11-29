@@ -16,13 +16,17 @@ use resvg::{tiny_skia, usvg};
 pub const MAX_SIDE: u32 = 4096;
 
 pub fn is_svg(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }
 
 /// Text is set with the app's own embedded fonts: scanning every system font
 /// takes seconds, and this way a table renders the same on every machine.
 fn options() -> usvg::Options<'static> {
-    let mut options = usvg::Options { font_family: crate::theme::FONT_SANS.into(), ..Default::default() };
+    let mut options = usvg::Options {
+        font_family: crate::theme::FONT_SANS.into(),
+        ..Default::default()
+    };
     let db = options.fontdb_mut();
     for font in crate::theme::FONTS {
         db.load_font_data(font.to_vec());
@@ -39,9 +43,17 @@ pub fn render_svg(bytes: &[u8], max_side: u32) -> Result<Arc<RenderImage>> {
 
     let size = tree.size();
     let scale = max_side as f32 / size.width().max(size.height());
-    let (w, h) = ((size.width() * scale).round() as u32, (size.height() * scale).round() as u32);
-    let mut pixmap = tiny_skia::Pixmap::new(w.max(1), h.max(1)).ok_or_else(|| anyhow!("SVG has no size"))?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let (w, h) = (
+        (size.width() * scale).round() as u32,
+        (size.height() * scale).round() as u32,
+    );
+    let mut pixmap =
+        tiny_skia::Pixmap::new(w.max(1), h.max(1)).ok_or_else(|| anyhow!("SVG has no size"))?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
 
     // tiny-skia gives premultiplied RGBA; gpui wants straight BGRA.
     let mut data = pixmap.take();
@@ -54,7 +66,8 @@ pub fn render_svg(bytes: &[u8], max_side: u32) -> Result<Arc<RenderImage>> {
             }
         }
     }
-    let buffer = ImageBuffer::from_raw(w.max(1), h.max(1), data).ok_or_else(|| anyhow!("bad pixel buffer"))?;
+    let buffer = ImageBuffer::from_raw(w.max(1), h.max(1), data)
+        .ok_or_else(|| anyhow!("bad pixel buffer"))?;
     Ok(Arc::new(RenderImage::new(vec![Frame::new(buffer)])))
 }
 
@@ -79,7 +92,11 @@ mod tests {
         assert_eq!(px(500, 200), [0x3a, 0x5f, 0x2b, 255]);
         // Half-transparent red over green on the left blends to an opaque colour.
         assert_eq!(px(100, 200)[3], 255);
-        assert!(px(100, 200)[2] > 0x80, "red channel raised: {:?}", px(100, 200));
+        assert!(
+            px(100, 200)[2] > 0x80,
+            "red channel raised: {:?}",
+            px(100, 200)
+        );
     }
 
     #[test]

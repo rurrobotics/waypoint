@@ -20,14 +20,20 @@ pub fn allocate(avail: f32, panels: &[(f32, f32)]) -> Vec<f32> {
     let wanted: f32 = panels.iter().map(|p| p.0).sum();
     if wanted <= avail {
         let total: f32 = (0..panels.len()).map(weight).sum();
-        return (0..panels.len()).map(|i| panels[i].0 + (avail - wanted) * weight(i) / total).collect();
+        return (0..panels.len())
+            .map(|i| panels[i].0 + (avail - wanted) * weight(i) / total)
+            .collect();
     }
     let mut out = vec![0.; panels.len()];
     let mut active: Vec<usize> = (0..panels.len()).collect();
     let mut left = avail;
     loop {
         let total: f32 = active.iter().map(|&i| weight(i)).sum();
-        let fits: Vec<usize> = active.iter().copied().filter(|&i| panels[i].0 <= left * weight(i) / total).collect();
+        let fits: Vec<usize> = active
+            .iter()
+            .copied()
+            .filter(|&i| panels[i].0 <= left * weight(i) / total)
+            .collect();
         if fits.is_empty() {
             for &i in &active {
                 out[i] = left * weight(i) / total;
@@ -58,7 +64,13 @@ pub enum PanelId {
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 5] = [PanelId::Selected, PanelId::Outline, PanelId::Robot, PanelId::Environment, PanelId::Project];
+    pub const ALL: [PanelId; 5] = [
+        PanelId::Selected,
+        PanelId::Outline,
+        PanelId::Robot,
+        PanelId::Environment,
+        PanelId::Project,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -119,7 +131,12 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         Self {
-            left: Dock { panels: vec![PanelId::Outline, PanelId::Selected], shares: vec![0.55, 0.45], width: 280., collapsed: false },
+            left: Dock {
+                panels: vec![PanelId::Outline, PanelId::Selected],
+                shares: vec![0.55, 0.45],
+                width: 280.,
+                collapsed: false,
+            },
             right: Dock {
                 panels: vec![PanelId::Robot, PanelId::Environment, PanelId::Project],
                 shares: vec![0.25, 0.5, 0.25],
@@ -172,7 +189,11 @@ impl Layout {
 
     #[cfg(test)]
     pub fn side_of(&self, panel: PanelId) -> Side {
-        if self.left.panels.contains(&panel) { Side::Left } else { Side::Right }
+        if self.left.panels.contains(&panel) {
+            Side::Left
+        } else {
+            Side::Right
+        }
     }
 
     /// Moves `panel` into the dock on `to`, before `before` (or at the end).
@@ -191,7 +212,9 @@ impl Layout {
         let dock = self.dock_mut(to);
         // Dropping a panel on a collapsed dock opens it.
         dock.collapsed = false;
-        let i = before.and_then(|b| dock.panels.iter().position(|&p| p == b)).unwrap_or(dock.panels.len());
+        let i = before
+            .and_then(|b| dock.panels.iter().position(|&p| p == b))
+            .unwrap_or(dock.panels.len());
         // The newcomer gets an equal share.
         let share = 1. / (dock.panels.len() + 1) as f32;
         dock.shares.iter_mut().for_each(|s| *s *= 1. - share);
@@ -211,7 +234,8 @@ impl Layout {
             return;
         }
         let total = start.0 + start.1;
-        let a = (start.0 + delta).clamp(MIN_SHARE.min(total / 2.), total - MIN_SHARE.min(total / 2.));
+        let a =
+            (start.0 + delta).clamp(MIN_SHARE.min(total / 2.), total - MIN_SHARE.min(total / 2.));
         dock.shares[i] = a;
         dock.shares[i + 1] = total - a;
     }
@@ -289,7 +313,15 @@ mod tests {
         let mut l = Layout::default();
         l.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Environment));
         assert_eq!(l.left.panels, [PanelId::Selected]);
-        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Outline, PanelId::Environment, PanelId::Project]);
+        assert_eq!(
+            l.right.panels,
+            [
+                PanelId::Robot,
+                PanelId::Outline,
+                PanelId::Environment,
+                PanelId::Project
+            ]
+        );
         assert!((sum(&l.left) - 1.).abs() < 1e-6 && (sum(&l.right) - 1.).abs() < 1e-6);
         assert_eq!(l.side_of(PanelId::Outline), Side::Right);
 
@@ -310,7 +342,10 @@ mod tests {
         let mut l = Layout::default();
         l.toggle_collapsed(Side::Right);
         assert!(!l.is_open(Side::Right));
-        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Environment, PanelId::Project]);
+        assert_eq!(
+            l.right.panels,
+            [PanelId::Robot, PanelId::Environment, PanelId::Project]
+        );
         l.move_panel(PanelId::Outline, Side::Right, None);
         assert!(l.is_open(Side::Right));
         // Older layout files have no `collapsed` field.
@@ -331,14 +366,29 @@ mod tests {
     #[test]
     fn sanitize_restores_missing_and_duplicate_panels() {
         let broken = Layout {
-            left: Dock { panels: vec![PanelId::Outline, PanelId::Outline], shares: vec![1.], width: 9999., collapsed: false },
-            right: Dock { panels: vec![], shares: vec![], width: 300., collapsed: false },
+            left: Dock {
+                panels: vec![PanelId::Outline, PanelId::Outline],
+                shares: vec![1.],
+                width: 9999.,
+                collapsed: false,
+            },
+            right: Dock {
+                panels: vec![],
+                shares: vec![],
+                width: 300.,
+                collapsed: false,
+            },
             folded: vec![PanelId::Environment, PanelId::Environment],
         }
         .sanitize();
         assert_eq!(broken.left.panels, [PanelId::Outline]);
         assert_eq!(broken.left.width, MAX_WIDTH);
-        let mut all: Vec<_> = broken.left.panels.iter().chain(&broken.right.panels).collect();
+        let mut all: Vec<_> = broken
+            .left
+            .panels
+            .iter()
+            .chain(&broken.right.panels)
+            .collect();
         all.sort_by_key(|p| p.title());
         assert_eq!(all.len(), 5);
         assert_eq!(broken.folded, [PanelId::Environment]);
@@ -360,7 +410,10 @@ mod tests {
             "right": {"panels":["Settings"],"shares":[1.0],"width":300.0}
         }"#;
         let l = serde_json::from_str::<Layout>(old).unwrap().sanitize();
-        assert_eq!(l.right.panels, [PanelId::Environment, PanelId::Robot, PanelId::Project]);
+        assert_eq!(
+            l.right.panels,
+            [PanelId::Environment, PanelId::Robot, PanelId::Project]
+        );
         assert!(l.folded.is_empty());
     }
 
@@ -372,27 +425,39 @@ mod tests {
             "folded": ["Map"]
         }"#;
         let l = serde_json::from_str::<Layout>(old).unwrap().sanitize();
-        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Environment, PanelId::Project]);
+        assert_eq!(
+            l.right.panels,
+            [PanelId::Robot, PanelId::Environment, PanelId::Project]
+        );
         assert_eq!(l.folded, [PanelId::Environment]);
     }
 
     #[test]
     fn spare_height_goes_by_weight() {
         let h = allocate(500., &[(100., 1.), (200., 3.)]);
-        assert!((h[0] - 150.).abs() < 1e-3 && (h[1] - 350.).abs() < 1e-3, "{h:?}");
+        assert!(
+            (h[0] - 150.).abs() < 1e-3 && (h[1] - 350.).abs() < 1e-3,
+            "{h:?}"
+        );
     }
 
     #[test]
     fn a_small_panel_keeps_its_whole_content_when_short() {
         // The small one needs 100 (under its half of 600): it isn't squeezed.
         let h = allocate(600., &[(100., 1.), (2000., 1.)]);
-        assert!((h[0] - 100.).abs() < 1e-3 && (h[1] - 500.).abs() < 1e-3, "{h:?}");
+        assert!(
+            (h[0] - 100.).abs() < 1e-3 && (h[1] - 500.).abs() < 1e-3,
+            "{h:?}"
+        );
     }
 
     #[test]
     fn two_large_panels_split_by_weight() {
         let h = allocate(600., &[(2000., 1.), (2000., 2.)]);
-        assert!((h[0] - 200.).abs() < 1e-3 && (h[1] - 400.).abs() < 1e-3, "{h:?}");
+        assert!(
+            (h[0] - 200.).abs() < 1e-3 && (h[1] - 400.).abs() < 1e-3,
+            "{h:?}"
+        );
         assert!((allocate(100., &[(50., 1.)])[0] - 100.).abs() < 1e-3);
     }
 }

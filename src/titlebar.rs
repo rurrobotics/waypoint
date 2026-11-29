@@ -5,8 +5,9 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, Bounds, CursorStyle, Decorations, Hitbox, HitboxBehavior, Hsla, MouseButton, Pixels,
-    Point, ResizeEdge, Rgba, Size, Window, canvas, div, point, prelude::*, px, transparent_black,
+    AnyElement, Bounds, CursorStyle, Decorations, Hitbox, HitboxBehavior, Hsla, MouseButton,
+    Pixels, Point, ResizeEdge, Rgba, Size, Window, canvas, div, point, prelude::*, px,
+    transparent_black,
 };
 
 use crate::assets::Icon;
@@ -59,7 +60,10 @@ pub fn window_frame(
             canvas(
                 |_bounds, window, _cx| {
                     window.insert_hitbox(
-                        Bounds::new(point(px(0.), px(0.)), window.window_bounds().get_bounds().size),
+                        Bounds::new(
+                            point(px(0.), px(0.)),
+                            window.window_bounds().get_bounds().size,
+                        ),
                         HitboxBehavior::Normal,
                     )
                 },
@@ -100,7 +104,12 @@ pub fn window_frame(
                 .when(!tiling.right, |d| d.border_r_1())
                 .when(!tiling.is_tiled(), |d| {
                     d.shadow(vec![gpui::BoxShadow {
-                        color: Hsla { h: 0., s: 0., l: 0., a: 0.35 },
+                        color: Hsla {
+                            h: 0.,
+                            s: 0.,
+                            l: 0.,
+                            a: 0.35,
+                        },
                         blur_radius: SHADOW_SIZE / 2.,
                         spread_radius: px(0.),
                         offset: point(px(0.), px(0.)),
@@ -112,7 +121,12 @@ pub fn window_frame(
 
 /// The toolbar row, doubling as the window's drag area. Interactive children
 /// must stop mouse-down propagation so pressing them doesn't drag the window.
-fn titlebar(window: &Window, theme: &Theme, state: &TitlebarState, toolbar: impl IntoElement) -> impl IntoElement {
+fn titlebar(
+    window: &Window,
+    theme: &Theme,
+    state: &TitlebarState,
+    toolbar: impl IntoElement,
+) -> impl IntoElement {
     let client = matches!(window.window_decorations(), Decorations::Client { .. });
     let controls = window.window_controls();
     let maximized = window.is_maximized();
@@ -158,7 +172,16 @@ fn titlebar(window: &Window, theme: &Theme, state: &TitlebarState, toolbar: impl
             })
         })
         // Right padding keeps the last toolbar button off the window controls.
-        .child(div().flex().items_center().flex_1().min_w_0().h_full().pr_2().child(toolbar))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .pr_2()
+                .child(toolbar),
+        )
         .when(client, |d| {
             d.child(
                 div()
@@ -166,21 +189,37 @@ fn titlebar(window: &Window, theme: &Theme, state: &TitlebarState, toolbar: impl
                     .h_full()
                     .text_sm()
                     .when(controls.minimize, |d| {
-                        d.child(control_button("minimize", Icon::Minus, theme.fg, theme.elevated, theme.fg, |w| {
-                            w.minimize_window()
-                        }))
+                        d.child(control_button(
+                            "minimize",
+                            Icon::Minus,
+                            theme.fg,
+                            theme.elevated,
+                            theme.fg,
+                            |w| w.minimize_window(),
+                        ))
                     })
                     .when(controls.maximize, |d| {
                         d.child(control_button(
                             "maximize",
-                            if maximized { Icon::Restore } else { Icon::Maximize },
+                            if maximized {
+                                Icon::Restore
+                            } else {
+                                Icon::Maximize
+                            },
                             theme.fg,
                             theme.elevated,
                             theme.fg,
                             |w| w.zoom_window(),
                         ))
                     })
-                    .child(control_button("close", Icon::Close, theme.fg, theme.danger, theme.danger_fg, |w| w.remove_window())),
+                    .child(control_button(
+                        "close",
+                        Icon::Close,
+                        theme.fg,
+                        theme.danger,
+                        theme.danger_fg,
+                        |w| w.remove_window(),
+                    )),
             )
         })
 }

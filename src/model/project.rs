@@ -28,11 +28,16 @@ pub struct Project {
 
 impl Project {
     pub fn load(path: &FsPath) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let mut project: Project =
             serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         if project.version > PROJECT_VERSION {
-            bail!("{} was saved by a newer Waypoint (format {})", path.display(), project.version);
+            bail!(
+                "{} was saved by a newer Waypoint (format {})",
+                path.display(),
+                project.version
+            );
         }
         let dir = path.parent().unwrap_or(FsPath::new(""));
         if let Some(p) = &mut project.doc.map.background
@@ -70,10 +75,20 @@ mod tests {
 
         let mut doc = Doc::default();
         doc.map.background = Some(dir.join("table.png"));
-        let mut path = Path::new("Match A", Pose { x: 250., y: 250., theta: 0. });
+        let mut path = Path::new(
+            "Match A",
+            Pose {
+                x: 250.,
+                y: 250.,
+                theta: 0.,
+            },
+        );
         path.push_straight(vec2(1000., 250.), false, true);
         doc.paths.push(path);
-        let project = Project { version: PROJECT_VERSION, doc };
+        let project = Project {
+            version: PROJECT_VERSION,
+            doc,
+        };
 
         project.save(&file).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();

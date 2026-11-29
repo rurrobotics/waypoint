@@ -48,15 +48,28 @@ pub struct Segment {
 
 impl Segment {
     pub fn straight(to: Vec2, reverse: bool) -> Self {
-        Self { kind: SegmentKind::Straight { to }, reverse }
+        Self {
+            kind: SegmentKind::Straight { to },
+            reverse,
+        }
     }
 
     pub fn turn(angle: f64, radius: f64, reverse: bool) -> Self {
-        Self { kind: SegmentKind::Turn { angle, radius, auto: false }, reverse }
+        Self {
+            kind: SegmentKind::Turn {
+                angle,
+                radius,
+                auto: false,
+            },
+            reverse,
+        }
     }
 
     pub fn hermite(to: Pose, t0: f64, t1: f64, reverse: bool) -> Self {
-        Self { kind: SegmentKind::Hermite { to, t0, t1 }, reverse }
+        Self {
+            kind: SegmentKind::Hermite { to, t0, t1 },
+            reverse,
+        }
     }
 
     pub fn is_in_place(&self) -> bool {
@@ -75,7 +88,10 @@ impl Segment {
             }
             SegmentKind::Turn { angle, radius, .. } => {
                 if radius.abs() < IN_PLACE_RADIUS {
-                    Pose { theta: start.theta + angle, ..start }
+                    Pose {
+                        theta: start.theta + angle,
+                        ..start
+                    }
                 } else {
                     let arc = Arc::new(start, angle, radius, self.reverse);
                     arc.pose_at(angle)
@@ -103,7 +119,8 @@ impl Segment {
             return false;
         };
         let d = to - start.pos();
-        d.length() > 1e-6 && wrap_angle(d.angle() - travel_heading(start.theta, self.reverse)).abs() > HEADING_EPS
+        d.length() > 1e-6
+            && wrap_angle(d.angle() - travel_heading(start.theta, self.reverse)).abs() > HEADING_EPS
     }
 }
 
@@ -114,7 +131,11 @@ pub fn travel_heading(theta: f64, reverse: bool) -> f64 {
 
 /// Body heading for a direction of travel.
 pub fn body_heading(travel: f64, reverse: bool) -> f64 {
-    if reverse { wrap_angle(travel - PI) } else { travel }
+    if reverse {
+        wrap_angle(travel - PI)
+    } else {
+        travel
+    }
 }
 
 /// A circular arc turn, resolved against its start pose.
@@ -128,7 +149,10 @@ impl Arc {
     pub fn new(start: Pose, angle: f64, radius: f64, reverse: bool) -> Self {
         let travel = Vec2::from_angle(travel_heading(start.theta, reverse));
         let side = if angle >= 0. { 1. } else { -1. };
-        Self { start, center: start.pos() + travel.perp() * (radius.abs() * side) }
+        Self {
+            start,
+            center: start.pos() + travel.perp() * (radius.abs() * side),
+        }
     }
 
     /// Pose after sweeping `a` radians of the arc.
@@ -176,7 +200,10 @@ impl Hermite {
     }
 
     pub fn second_derivative(&self, t: f64) -> Vec2 {
-        self.p0 * (12. * t - 6.) + self.m0 * (6. * t - 4.) + self.p1 * (-12. * t + 6.) + self.m1 * (6. * t - 2.)
+        self.p0 * (12. * t - 6.)
+            + self.m0 * (6. * t - 4.)
+            + self.p1 * (-12. * t + 6.)
+            + self.m1 * (6. * t - 2.)
     }
 
     /// Bézier control points of the same curve, for drawing.
@@ -187,7 +214,11 @@ impl Hermite {
     pub fn curvature(&self, t: f64) -> f64 {
         let d1 = self.derivative(t);
         let len = d1.length();
-        if len < 1e-9 { 0. } else { d1.cross(self.second_derivative(t)) / (len * len * len) }
+        if len < 1e-9 {
+            0.
+        } else {
+            d1.cross(self.second_derivative(t)) / (len * len * len)
+        }
     }
 
     /// Body pose at parameter `t`. Falls back to the chord direction where the
@@ -246,7 +277,12 @@ pub struct Path {
 
 impl Path {
     pub fn new(name: impl Into<String>, start: Pose) -> Self {
-        Self { name: name.into(), start, segments: Vec::new(), hidden: false }
+        Self {
+            name: name.into(),
+            start,
+            segments: Vec::new(),
+            hidden: false,
+        }
     }
 
     /// Waypoint poses: the start followed by every segment's end.
@@ -267,7 +303,11 @@ impl Path {
 
     pub fn length(&self) -> f64 {
         let poses = self.poses();
-        self.segments.iter().zip(&poses).map(|(s, &p)| s.length(p)).sum()
+        self.segments
+            .iter()
+            .zip(&poses)
+            .map(|(s, &p)| s.length(p))
+            .sum()
     }
 
     /// Indices of segments that start with a heading jump.
@@ -288,7 +328,14 @@ impl Path {
         let mut pose = self.start;
         for i in 0..self.segments.len() {
             let next = self.segments.get(i + 1).cloned();
-            if let (SegmentKind::Turn { angle, radius, auto: true }, Some(next)) = (&mut self.segments[i].kind, next)
+            if let (
+                SegmentKind::Turn {
+                    angle,
+                    radius,
+                    auto: true,
+                },
+                Some(next),
+            ) = (&mut self.segments[i].kind, next)
                 && radius.abs() < IN_PLACE_RADIUS
                 && let SegmentKind::Straight { to } = next.kind
             {
@@ -312,7 +359,11 @@ impl Path {
         let diff = wrap_angle(d.angle() - travel_heading(end.theta, reverse));
         if auto_turn && diff.abs() > HEADING_EPS {
             self.segments.push(Segment {
-                kind: SegmentKind::Turn { angle: diff, radius: 0., auto: true },
+                kind: SegmentKind::Turn {
+                    angle: diff,
+                    radius: 0.,
+                    auto: true,
+                },
                 reverse: false,
             });
         }
@@ -357,7 +408,8 @@ impl Path {
         }
         let theta = body_heading(chord.angle(), reverse);
         let len = chord.length();
-        self.segments.push(Segment::hermite(Pose::new(to, theta), len, len, reverse));
+        self.segments
+            .push(Segment::hermite(Pose::new(to, theta), len, len, reverse));
     }
 
     /// Samples the path every `step` mm (turns in place every 5°).
@@ -366,7 +418,13 @@ impl Path {
         let mut out = Vec::new();
         let mut pose = self.start;
         let mut s0 = 0.;
-        out.push(Sample { segment: 0, s: 0., pose, curvature: 0., in_place: false });
+        out.push(Sample {
+            segment: 0,
+            s: 0.,
+            pose,
+            curvature: 0.,
+            in_place: false,
+        });
 
         for (i, seg) in self.segments.iter().enumerate() {
             let len = seg.length(pose);
@@ -377,14 +435,29 @@ impl Path {
                     for k in 1..=n {
                         let t = k as f64 / n as f64;
                         let p = Pose::new(pose.pos().lerp(to, t), end.theta);
-                        out.push(Sample { segment: i, s: s0 + len * t, pose: p, curvature: 0., in_place: false });
+                        out.push(Sample {
+                            segment: i,
+                            s: s0 + len * t,
+                            pose: p,
+                            curvature: 0.,
+                            in_place: false,
+                        });
                     }
                 }
                 SegmentKind::Turn { angle, radius, .. } if radius.abs() < IN_PLACE_RADIUS => {
                     let n = (angle.abs() / TURN_SAMPLE_STEP).ceil().max(1.) as usize;
                     for k in 1..=n {
-                        let p = Pose { theta: pose.theta + angle * k as f64 / n as f64, ..pose };
-                        out.push(Sample { segment: i, s: s0, pose: p, curvature: 0., in_place: true });
+                        let p = Pose {
+                            theta: pose.theta + angle * k as f64 / n as f64,
+                            ..pose
+                        };
+                        out.push(Sample {
+                            segment: i,
+                            s: s0,
+                            pose: p,
+                            curvature: 0.,
+                            in_place: true,
+                        });
                     }
                 }
                 SegmentKind::Turn { angle, radius, .. } => {
@@ -414,7 +487,11 @@ impl Path {
                         }
                         let (ta, sa) = table[j - 1];
                         let (tb, sb) = table[j];
-                        let t = if sb - sa > 1e-12 { ta + (tb - ta) * (target - sa) / (sb - sa) } else { tb };
+                        let t = if sb - sa > 1e-12 {
+                            ta + (tb - ta) * (target - sa) / (sb - sa)
+                        } else {
+                            tb
+                        };
                         out.push(Sample {
                             segment: i,
                             s: s0 + target,
@@ -443,7 +520,11 @@ mod tests {
 
     #[test]
     fn turn_in_place_keeps_position() {
-        let start = Pose { x: 100., y: 200., theta: 0. };
+        let start = Pose {
+            x: 100.,
+            y: 200.,
+            theta: 0.,
+        };
         let end = Segment::turn(PI / 2., 0., false).end_pose(start);
         assert!(close(end.x, 100.) && close(end.y, 200.) && close(end.theta, PI / 2.));
         assert_eq!(Segment::turn(PI / 2., 0., false).length(start), 0.);
@@ -455,12 +536,18 @@ mod tests {
         let start = Pose::default();
         let seg = Segment::turn(PI / 2., 100., false);
         let end = seg.end_pose(start);
-        assert!(close(end.x, 100.) && close(end.y, 100.) && close(end.theta, PI / 2.), "{end:?}");
+        assert!(
+            close(end.x, 100.) && close(end.y, 100.) && close(end.theta, PI / 2.),
+            "{end:?}"
+        );
         assert!(close(seg.length(start), 50. * PI));
 
         // Right turn.
         let end = Segment::turn(-PI / 2., 100., false).end_pose(start);
-        assert!(close(end.x, 100.) && close(end.y, -100.) && close(end.theta, -PI / 2.), "{end:?}");
+        assert!(
+            close(end.x, 100.) && close(end.y, -100.) && close(end.theta, -PI / 2.),
+            "{end:?}"
+        );
     }
 
     #[test]
@@ -468,7 +555,10 @@ mod tests {
         let start = Pose::default();
         let end = Segment::turn(PI / 2., 100., true).end_pose(start);
         // Travelling towards -x and turning left (CCW) curves towards -y.
-        assert!(close(end.x, -100.) && close(end.y, -100.) && close(end.theta, PI / 2.), "{end:?}");
+        assert!(
+            close(end.x, -100.) && close(end.y, -100.) && close(end.theta, PI / 2.),
+            "{end:?}"
+        );
     }
 
     #[test]
@@ -481,8 +571,16 @@ mod tests {
 
     #[test]
     fn hermite_endpoints_and_tangents() {
-        let start = Pose { x: 0., y: 0., theta: 0. };
-        let to = Pose { x: 500., y: 300., theta: PI / 2. };
+        let start = Pose {
+            x: 0.,
+            y: 0.,
+            theta: 0.,
+        };
+        let to = Pose {
+            x: 500.,
+            y: 300.,
+            theta: PI / 2.,
+        };
         let h = Hermite::new(start, to, 400., 400., false);
         assert!(h.point(0.).distance(start.pos()) < 1e-9);
         assert!(h.point(1.).distance(to.pos()) < 1e-9);
@@ -506,7 +604,9 @@ mod tests {
         assert!(path.segments[0].is_in_place());
 
         // Move the straight's target: the auto turn follows.
-        path.segments[1].kind = SegmentKind::Straight { to: vec2(-100., 0.) };
+        path.segments[1].kind = SegmentKind::Straight {
+            to: vec2(-100., 0.),
+        };
         assert_eq!(path.discontinuities(), vec![1]);
         path.fix_auto_turns();
         assert!(path.discontinuities().is_empty());
@@ -533,7 +633,11 @@ mod tests {
         assert!(last.pose.pos().distance(path.end_pose().pos()) < 1e-6);
         assert!(close(last.s, path.length()));
         // No sample is more than a step (plus slack) away from its predecessor.
-        assert!(samples.windows(2).all(|w| w[0].pose.pos().distance(w[1].pose.pos()) <= 10.5));
+        assert!(
+            samples
+                .windows(2)
+                .all(|w| w[0].pose.pos().distance(w[1].pose.pos()) <= 10.5)
+        );
     }
 
     #[test]

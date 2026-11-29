@@ -20,7 +20,10 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
         let name = path.file_name().unwrap().to_string_lossy();
         let abs = fs::canonicalize(path).unwrap();
-        out.push_str(&format!("    (\"templates/{name}\", include_bytes!({:?})),\n", abs.display().to_string()));
+        out.push_str(&format!(
+            "    (\"templates/{name}\", include_bytes!({:?})),\n",
+            abs.display().to_string()
+        ));
     }
     out.push_str("];\n");
 

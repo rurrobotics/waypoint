@@ -58,7 +58,11 @@ impl Vec2 {
 
     pub fn normalized(self) -> Self {
         let len = self.length();
-        if len < 1e-12 { Self::ZERO } else { self * (1. / len) }
+        if len < 1e-12 {
+            Self::ZERO
+        } else {
+            self * (1. / len)
+        }
     }
 
     /// Rotated 90° counter-clockwise.
@@ -131,7 +135,11 @@ pub struct Pose {
 
 impl Pose {
     pub fn new(pos: Vec2, theta: f64) -> Self {
-        Self { x: pos.x, y: pos.y, theta }
+        Self {
+            x: pos.x,
+            y: pos.y,
+            theta,
+        }
     }
 
     pub fn pos(&self) -> Vec2 {

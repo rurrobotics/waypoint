@@ -13,9 +13,14 @@ pub enum Shape {
         #[serde(default)]
         rotation: f64,
     },
-    Circle { center: Vec2, radius: f64 },
+    Circle {
+        center: Vec2,
+        radius: f64,
+    },
     /// Convex polygon; vertices in either winding.
-    Polygon { points: Vec<Vec2> },
+    Polygon {
+        points: Vec<Vec2>,
+    },
 }
 
 impl Shape {
@@ -31,7 +36,11 @@ impl Shape {
     /// Vertices for polygonal shapes, `None` for circles.
     pub fn vertices(&self) -> Option<Vec<Vec2>> {
         match self {
-            Shape::Rect { center, size, rotation } => Some(rect_corners(*center, *size, *rotation).to_vec()),
+            Shape::Rect {
+                center,
+                size,
+                rotation,
+            } => Some(rect_corners(*center, *size, *rotation).to_vec()),
             Shape::Polygon { points } => Some(points.clone()),
             Shape::Circle { .. } => None,
         }
@@ -64,7 +73,13 @@ impl Shape {
 
 pub fn rect_corners(center: Vec2, size: Vec2, rotation: f64) -> [Vec2; 4] {
     let h = size * 0.5;
-    [vec2(-h.x, -h.y), vec2(h.x, -h.y), vec2(h.x, h.y), vec2(-h.x, h.y)].map(|c| center + c.rotated(rotation))
+    [
+        vec2(-h.x, -h.y),
+        vec2(h.x, -h.y),
+        vec2(h.x, h.y),
+        vec2(-h.x, h.y),
+    ]
+    .map(|c| center + c.rotated(rotation))
 }
 
 /// True for a convex, non-degenerate polygon (either winding).
@@ -122,7 +137,11 @@ mod tests {
 
     #[test]
     fn rect_contains_rotated() {
-        let r = Shape::Rect { center: vec2(0., 0.), size: vec2(100., 10.), rotation: std::f64::consts::FRAC_PI_2 };
+        let r = Shape::Rect {
+            center: vec2(0., 0.),
+            size: vec2(100., 10.),
+            rotation: std::f64::consts::FRAC_PI_2,
+        };
         assert!(r.contains(vec2(0., 40.)));
         assert!(!r.contains(vec2(40., 0.)));
     }

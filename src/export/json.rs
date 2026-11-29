@@ -48,7 +48,10 @@ impl Exporter for JsonExporter {
         let file = File {
             format: "waypoint-paths",
             version: 2,
-            units: Units { length: "mm", angle: "rad" },
+            units: Units {
+                length: "mm",
+                angle: "rad",
+            },
             table: Table {
                 name: &doc.map.name,
                 year: doc.map.year,
@@ -58,7 +61,14 @@ impl Exporter for JsonExporter {
             },
             robot: &doc.robot,
             // Visibility is an editor setting, not part of the path.
-            paths: doc.paths.iter().map(|p| Path { hidden: false, ..p.clone() }).collect(),
+            paths: doc
+                .paths
+                .iter()
+                .map(|p| Path {
+                    hidden: false,
+                    ..p.clone()
+                })
+                .collect(),
         };
         Ok(serde_json::to_string_pretty(&file)?)
     }
@@ -72,7 +82,14 @@ mod tests {
     #[test]
     fn exports_segments_with_their_parameters_only() {
         let mut doc = Doc::default();
-        let mut path = Path::new("Match A", Pose { x: 250., y: 250., theta: 0. });
+        let mut path = Path::new(
+            "Match A",
+            Pose {
+                x: 250.,
+                y: 250.,
+                theta: 0.,
+            },
+        );
         path.push_straight(vec2(250., 1000.), false, true);
         path.push_arc_through(vec2(800., 1300.), false);
         path.push_hermite(vec2(1200., 1500.), true);

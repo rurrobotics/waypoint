@@ -7,7 +7,11 @@ pub struct History<T> {
 
 impl<T: Clone + PartialEq> History<T> {
     pub fn new(limit: usize) -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), limit }
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            limit,
+        }
     }
 
     /// Records `state` (the state *before* an edit). Skips no-op duplicates.

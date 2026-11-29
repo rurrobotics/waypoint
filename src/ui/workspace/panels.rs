@@ -2,8 +2,8 @@
 //! and the general settings (robot, environment, project) in tabs.
 
 use gpui::{
-    Context, EntityId, CursorStyle, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Stateful, Window, anchored,
-    deferred, div, auto, canvas, point, prelude::*, px,
+    Context, CursorStyle, Div, EntityId, FontWeight, MouseButton, MouseDownEvent, SharedString,
+    Stateful, Window, anchored, auto, canvas, deferred, div, point, prelude::*, px,
 };
 
 use std::cell::RefCell;
@@ -119,9 +119,15 @@ fn waypoint_label(path: &crate::geom::Path, index: usize) -> String {
     let rev = if seg.reverse { " ←" } else { "" };
     match seg.kind {
         SegmentKind::Straight { .. } => format!("Straight{rev}"),
-        SegmentKind::Turn { angle, .. } if seg.is_in_place() => format!("Turn {:.0}°", angle.to_degrees()),
+        SegmentKind::Turn { angle, .. } if seg.is_in_place() => {
+            format!("Turn {:.0}°", angle.to_degrees())
+        }
         SegmentKind::Turn { angle, radius, .. } => {
-            format!("Arc {:.0}° r{}{rev}", angle.to_degrees(), canvas::format_mm(radius))
+            format!(
+                "Arc {:.0}° r{}{rev}",
+                angle.to_degrees(),
+                canvas::format_mm(radius)
+            )
         }
         SegmentKind::Hermite { .. } => format!("Hermite{rev}"),
     }
@@ -129,7 +135,13 @@ fn waypoint_label(path: &crate::geom::Path, index: usize) -> String {
 
 /// Small eye toggle for outline rows and group headers. Visible items only show
 /// it while hovering `group`; hidden ones always do, crossed out.
-fn eye_toggle(id: SharedString, hidden: bool, group: &'static str, tip: &str, t: &Theme) -> Stateful<Div> {
+fn eye_toggle(
+    id: SharedString,
+    hidden: bool,
+    group: &'static str,
+    tip: &str,
+    t: &Theme,
+) -> Stateful<Div> {
     let t = *t;
     div()
         .id(id)
@@ -139,11 +151,17 @@ fn eye_toggle(id: SharedString, hidden: bool, group: &'static str, tip: &str, t:
         .justify_center()
         .size(px(22.))
         .rounded(RADIUS)
-        .when(!hidden, |d| d.opacity(0.).group_hover(group, |s| s.opacity(1.)))
+        .when(!hidden, |d| {
+            d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+        })
         .hover(move |s| s.bg(t.elevated))
         .tooltip(tooltip(tip.to_string()))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 13., t.muted))
+        .child(icon(
+            if hidden { Icon::EyeOff } else { Icon::Eye },
+            13.,
+            t.muted,
+        ))
 }
 
 /// Magnet toggle for obstacle and region rows: shown while hovering `group`
@@ -160,9 +178,17 @@ fn snap_toggle(id: SharedString, on: bool, group: &'static str, t: &Theme) -> St
         .rounded(RADIUS)
         .when(on, |d| d.opacity(0.).group_hover(group, |s| s.opacity(1.)))
         .hover(move |s| s.bg(t.elevated))
-        .tooltip(tooltip(if on { "Snapping on — click to turn off" } else { "Snapping off — click to turn on" }))
+        .tooltip(tooltip(if on {
+            "Snapping on — click to turn off"
+        } else {
+            "Snapping off — click to turn on"
+        }))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(icon(if on { Icon::Magnet } else { Icon::MagnetOff }, 13., t.muted))
+        .child(icon(
+            if on { Icon::Magnet } else { Icon::MagnetOff },
+            13.,
+            t.muted,
+        ))
 }
 
 /// What an outline row shows and selects.
@@ -177,7 +203,11 @@ struct Row {
 
 impl Workspace {
     /// Popover under the New button listing the templates.
-    pub(super) fn render_new_menu(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn render_new_menu(
+        &self,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let tt = *t;
         let mut menu = div()
             .id("new-menu")
@@ -195,8 +225,15 @@ impl Workspace {
                 cx.notify();
             }))
             .child(label(t, "New project from template").px_2().py_1());
-        for (k, template) in template::list(self.templates_dir.as_deref()).into_iter().enumerate() {
-            let detail = format!("{} × {}", canvas::format_mm(template.doc.map.width), canvas::format_mm(template.doc.map.height));
+        for (k, template) in template::list(self.templates_dir.as_deref())
+            .into_iter()
+            .enumerate()
+        {
+            let detail = format!(
+                "{} × {}",
+                canvas::format_mm(template.doc.map.width),
+                canvas::format_mm(template.doc.map.height)
+            );
             let shapes = template.doc.map.obstacles.len() + template.doc.map.regions.len();
             menu = menu.child(
                 div()
@@ -209,16 +246,37 @@ impl Workspace {
                     .rounded(RADIUS)
                     .cursor_pointer()
                     .hover(move |s| s.bg(tt.elevated))
-                    .child(icon(if template.file.is_some() { Icon::Map } else { Icon::FilePlus }, 14., t.muted))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).child(template.name.clone()))
+                    .child(icon(
+                        if template.file.is_some() {
+                            Icon::Map
+                        } else {
+                            Icon::FilePlus
+                        },
+                        14.,
+                        t.muted,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.))
+                            .child(template.name.clone()),
+                    )
                     .child(
                         div()
                             .font_family(FONT_MONO)
                             .text_size(px(10.))
                             .text_color(t.muted)
-                            .child(if shapes > 0 { format!("{shapes} shapes") } else { detail }),
+                            .child(if shapes > 0 {
+                                format!("{shapes} shapes")
+                            } else {
+                                detail
+                            }),
                     )
-                    .on_click(cx.listener(move |this, _, w, cx| this.new_from_template(template.clone(), w, cx))),
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.new_from_template(template.clone(), w, cx)
+                    })),
             );
         }
         if self.templates_dir.is_some() {
@@ -240,11 +298,22 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.open_templates_folder(cx))),
             );
         }
-        deferred(anchored().offset(point(px(0.), px(32.))).snap_to_window_with_margin(px(8.)).child(menu))
-            .with_priority(1)
+        deferred(
+            anchored()
+                .offset(point(px(0.), px(32.)))
+                .snap_to_window_with_margin(px(8.))
+                .child(menu),
+        )
+        .with_priority(1)
     }
 
-    pub(super) fn move_panel(&mut self, panel: PanelId, to: Side, before: Option<PanelId>, cx: &mut Context<Self>) {
+    pub(super) fn move_panel(
+        &mut self,
+        panel: PanelId,
+        to: Side,
+        before: Option<PanelId>,
+        cx: &mut Context<Self>,
+    ) {
         self.layout.move_panel(panel, to, before);
         self.layout.save();
         cx.notify();
@@ -254,7 +323,8 @@ impl Workspace {
     pub(super) fn render_dock(&self, side: Side, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let dock = self.layout.dock(side);
         let accent = t.accent;
-        let on_drop = cx.listener(move |this, p: &DraggedPanel, _, cx| this.move_panel(p.0, side, None, cx));
+        let on_drop =
+            cx.listener(move |this, p: &DraggedPanel, _, cx| this.move_panel(p.0, side, None, cx));
         // A collapsed dock is only a drop zone while a panel is dragged.
         if dock.panels.is_empty() || dock.collapsed {
             return cx.has_active_drag().then(|| {
@@ -270,7 +340,15 @@ impl Workspace {
                     .bg(t.bg)
                     .drag_over::<DraggedPanel>(move |s, _, _, _| s.bg(alpha(accent, 0.15)))
                     .on_drop(on_drop)
-                    .child(icon(if side == Side::Left { Icon::PanelLeft } else { Icon::PanelRight }, 16., t.muted))
+                    .child(icon(
+                        if side == Side::Left {
+                            Icon::PanelLeft
+                        } else {
+                            Icon::PanelRight
+                        },
+                        16.,
+                        t.muted,
+                    ))
             });
         }
         let mut col = div()
@@ -294,7 +372,9 @@ impl Workspace {
             .sum();
         // Once the dock and the contents are measured, every open panel gets
         // its content height, with spare or missing height shared by `allocate`.
-        let open: Vec<usize> = (0..dock.panels.len()).filter(|&k| !self.layout.is_folded(dock.panels[k])).collect();
+        let open: Vec<usize> = (0..dock.panels.len())
+            .filter(|&k| !self.layout.is_folded(dock.panels[k]))
+            .collect();
         let heights: Option<Vec<f32>> = {
             let m = self.metrics.borrow();
             let dock_h = m.dock[side as usize];
@@ -306,10 +386,15 @@ impl Workspace {
                 })
                 .collect();
             let handles = (1..dock.panels.len())
-                .filter(|&k| !self.layout.is_folded(dock.panels[k]) && !self.layout.is_folded(dock.panels[k - 1]))
+                .filter(|&k| {
+                    !self.layout.is_folded(dock.panels[k])
+                        && !self.layout.is_folded(dock.panels[k - 1])
+                })
                 .count() as f32;
             let folded_h = (dock.panels.len() - open.len()) as f32 * HEADER_H;
-            wanted.filter(|_| dock_h > 0.).map(|w| allocate(dock_h - folded_h - handles, &w))
+            wanted
+                .filter(|_| dock_h > 0.)
+                .map(|w| allocate(dock_h - folded_h - handles, &w))
         };
         for (k, (&panel, &share)) in dock.panels.iter().zip(&dock.shares).enumerate() {
             let folded = self.layout.is_folded(panel);
@@ -318,7 +403,9 @@ impl Workspace {
             }
             let slot = Slot {
                 share: (!folded).then(|| share / open_total.max(1e-6)),
-                height: heights.as_ref().and_then(|h| Some(h[open.iter().position(|&o| o == k)?])),
+                height: heights
+                    .as_ref()
+                    .and_then(|h| Some(h[open.iter().position(|&o| o == k)?])),
                 // A folded panel is framed top and bottom; skip the top line when
                 // the panel above is folded too, so the two don't make a double line.
                 top_border: folded && (k == 0 || !self.layout.is_folded(dock.panels[k - 1])),
@@ -339,8 +426,20 @@ impl Workspace {
 
     /// A panel: header (fold chevron, drag grip, title, move button) and,
     /// unless folded (`share` is `None`), its body taking `share` of the dock.
-    fn render_panel(&self, id: PanelId, side: Side, slot: Slot, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let Slot { share, height, top_border, bottom_border } = slot;
+    fn render_panel(
+        &self,
+        id: PanelId,
+        side: Side,
+        slot: Slot,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Slot {
+            share,
+            height,
+            top_border,
+            bottom_border,
+        } = slot;
         let i = match id {
             PanelId::Selected => Icon::Pointer,
             PanelId::Outline => Icon::Layers,
@@ -364,7 +463,9 @@ impl Workspace {
             .when(top_border, |d| d.border_t_1())
             .border_color(t.border)
             .cursor(CursorStyle::OpenHand)
-            .on_drag(DraggedPanel(id), |p, _, _, cx| cx.new(|_| DragPreview(p.0.title().into())))
+            .on_drag(DraggedPanel(id), |p, _, _, cx| {
+                cx.new(|_| DragPreview(p.0.title().into()))
+            })
             .drag_over::<DraggedPanel>(move |s, _, _, _| s.bg(alpha(accent, 0.15)))
             .on_drop(cx.listener(move |this, p: &DraggedPanel, _, cx| {
                 cx.stop_propagation();
@@ -373,7 +474,11 @@ impl Workspace {
             .child(
                 icon_button(
                     ("panel-fold", id as usize),
-                    if folded { Icon::ChevronRight } else { Icon::ChevronDown },
+                    if folded {
+                        Icon::ChevronRight
+                    } else {
+                        Icon::ChevronDown
+                    },
                     if folded { "Expand" } else { "Collapse" },
                     false,
                     t,
@@ -382,12 +487,26 @@ impl Workspace {
             )
             .child(icon(Icon::Grip, 14., t.muted))
             .child(icon(i, 14., t.muted))
-            .child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(id.title()))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(id.title()),
+            )
             .child(
                 icon_button(
                     ("panel-move", id as usize),
-                    if other == Side::Left { Icon::PanelLeft } else { Icon::PanelRight },
-                    if other == Side::Left { "Move to the left dock" } else { "Move to the right dock" },
+                    if other == Side::Left {
+                        Icon::PanelLeft
+                    } else {
+                        Icon::PanelRight
+                    },
+                    if other == Side::Left {
+                        "Move to the left dock"
+                    } else {
+                        "Move to the right dock"
+                    },
                     false,
                     t,
                 )
@@ -404,10 +523,14 @@ impl Workspace {
             PanelId::Project => self.render_project(t, cx),
         };
         let view = cx.entity_id();
-        let content = div().relative().child(body).child(measure(&self.metrics, view, move |m, h| {
-            let old = m.content.insert(id, h);
-            old.is_none_or(|o| (o - h).abs() > 0.5)
-        }));
+        let content =
+            div()
+                .relative()
+                .child(body)
+                .child(measure(&self.metrics, view, move |m, h| {
+                    let old = m.content.insert(id, h);
+                    old.is_none_or(|o| (o - h).abs() > 0.5)
+                }));
         let mut panel = div().flex().flex_col().min_h_0();
         match height {
             Some(h) => panel = panel.flex_none().h(px(h)),
@@ -438,32 +561,55 @@ impl Workspace {
     /// Drag handle between two stacked panels: a 1px divider whose grab area
     /// is a strip overlapping the bottom of the panel above (it can't extend
     /// downwards, the next panel's header is painted over it).
-    fn split_handle(&self, side: Side, index: usize, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn split_handle(
+        &self,
+        side: Side,
+        index: usize,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let accent = t.accent;
-        div().id(("split-line", side as usize * 16 + index)).relative().flex_none().h(px(1.)).w_full().bg(t.border).child(
-            div()
-                .id(("split", side as usize * 16 + index))
-                .absolute()
-                .top(px(-4.))
-                .left_0()
-                .w_full()
-                .h(px(5.))
-                .cursor(CursorStyle::ResizeUpDown)
-                .hover(move |s| s.bg(alpha(accent, 0.4)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        let shares = &this.layout.dock(side).shares;
-                        let start = (shares[index], shares[index + 1]);
-                        this.drag = Drag::DockSplit { side, index, start_y: canvas::to_vec(e.position).y, start };
-                    }),
-                ),
-        )
+        div()
+            .id(("split-line", side as usize * 16 + index))
+            .relative()
+            .flex_none()
+            .h(px(1.))
+            .w_full()
+            .bg(t.border)
+            .child(
+                div()
+                    .id(("split", side as usize * 16 + index))
+                    .absolute()
+                    .top(px(-4.))
+                    .left_0()
+                    .w_full()
+                    .h(px(5.))
+                    .cursor(CursorStyle::ResizeUpDown)
+                    .hover(move |s| s.bg(alpha(accent, 0.4)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let shares = &this.layout.dock(side).shares;
+                            let start = (shares[index], shares[index + 1]);
+                            this.drag = Drag::DockSplit {
+                                side,
+                                index,
+                                start_y: canvas::to_vec(e.position).y,
+                                start,
+                            };
+                        }),
+                    ),
+            )
     }
 
     /// Drag handle between a dock and the canvas.
-    pub(super) fn width_handle(&self, side: Side, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn width_handle(
+        &self,
+        side: Side,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         if !self.layout.is_open(side) {
             return None;
         }
@@ -484,7 +630,11 @@ impl Workspace {
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         let start = this.layout.dock(side).width;
-                        this.drag = Drag::DockWidth { side, start_x: canvas::to_vec(e.position).x, start };
+                        this.drag = Drag::DockWidth {
+                            side,
+                            start_x: canvas::to_vec(e.position).x,
+                            start,
+                        };
                     }),
                 ),
         )
@@ -492,7 +642,14 @@ impl Workspace {
 
     /// One outline row: selectable, with a delete button revealed on hover.
     fn outline_row(&self, row: Row, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Row { id, lead, name, detail, selects: selected, depth } = row;
+        let Row {
+            id,
+            lead,
+            name,
+            detail,
+            selects: selected,
+            depth,
+        } = row;
         let t = *t;
         let active = self.selection == selected;
         let trash_id = SharedString::from(format!("{id}-delete"));
@@ -500,20 +657,29 @@ impl Workspace {
         let hidden = self.is_hidden(selected);
         // Waypoints follow their path's visibility; only top-level rows toggle it.
         let magnet = self.snaps_to(selected).map(|on| {
-            snap_toggle(SharedString::from(format!("{id}-snap")), on, "outline-row", &t).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.toggle_snap(selected, cx);
-                },
-            ))
+            snap_toggle(
+                SharedString::from(format!("{id}-snap")),
+                on,
+                "outline-row",
+                &t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_snap(selected, cx);
+            }))
         });
         let eye = (depth == 0).then(|| {
-            eye_toggle(eye_id, hidden, "outline-row", if hidden { "Show" } else { "Hide" }, &t).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.toggle_hidden(selected, cx);
-                },
-            ))
+            eye_toggle(
+                eye_id,
+                hidden,
+                "outline-row",
+                if hidden { "Show" } else { "Hide" },
+                &t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_hidden(selected, cx);
+            }))
         });
         div()
             .id(id)
@@ -538,26 +704,41 @@ impl Workspace {
                     .when(hidden, |d| d.text_color(t.muted))
                     .child(name),
             )
-            .child(div().font_family(FONT_MONO).text_size(px(10.)).text_color(t.muted).child(detail))
-            // The row's icon buttons sit close together.
-            .child(div().flex().flex_none().items_center().gap(px(2.)).children(magnet).children(eye).child(
+            .child(
                 div()
-                    .id(trash_id)
+                    .font_family(FONT_MONO)
+                    .text_size(px(10.))
+                    .text_color(t.muted)
+                    .child(detail),
+            )
+            // The row's icon buttons sit close together.
+            .child(
+                div()
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .justify_center()
-                    .size(px(22.))
-                    .rounded(RADIUS)
-                    .opacity(0.)
-                    .group_hover("outline-row", |s| s.opacity(1.))
-                    .hover(move |s| s.bg(alpha(t.danger, 0.15)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.delete(selected, cx);
-                    }))
-                    .child(icon(Icon::Trash, 13., t.danger)),
-            ))
+                    .gap(px(2.))
+                    .children(magnet)
+                    .children(eye)
+                    .child(
+                        div()
+                            .id(trash_id)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(22.))
+                            .rounded(RADIUS)
+                            .opacity(0.)
+                            .group_hover("outline-row", |s| s.opacity(1.))
+                            .hover(move |s| s.bg(alpha(t.danger, 0.15)))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.delete(selected, cx);
+                            }))
+                            .child(icon(Icon::Trash, 13., t.danger)),
+                    ),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Selection::Path(p) | Selection::Waypoint { path: p, .. } = selected {
                     this.active_path = Some(p);
@@ -567,7 +748,14 @@ impl Workspace {
             }))
     }
 
-    fn group_header(&self, g: Group, title: &str, count: usize, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn group_header(
+        &self,
+        g: Group,
+        title: &str,
+        count: usize,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let collapsed = self.collapsed.contains(&g);
         let t = *t;
         let all_hidden = count > 0
@@ -576,14 +764,23 @@ impl Workspace {
                 Group::Obstacles => self.doc.map.obstacles.iter().all(|o| o.hidden),
                 Group::Regions => self.doc.map.regions.iter().all(|r| r.hidden),
             };
-        let tip = format!("{} all {}", if all_hidden { "Show" } else { "Hide" }, title.to_lowercase());
+        let tip = format!(
+            "{} all {}",
+            if all_hidden { "Show" } else { "Hide" },
+            title.to_lowercase()
+        );
         let eye = (count > 0).then(|| {
-            eye_toggle(format!("group-{title}-visibility").into(), all_hidden, "outline-group", &tip, &t).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.toggle_group_hidden(g, cx);
-                }),
+            eye_toggle(
+                format!("group-{title}-visibility").into(),
+                all_hidden,
+                "outline-group",
+                &tip,
+                &t,
             )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_group_hidden(g, cx);
+            }))
         });
         div()
             .id(SharedString::from(format!("group-{title}")))
@@ -594,9 +791,22 @@ impl Workspace {
             .h(px(28.))
             .mt_2()
             .cursor_pointer()
-            .child(icon(if collapsed { Icon::ChevronRight } else { Icon::ChevronDown }, 14., t.muted))
+            .child(icon(
+                if collapsed {
+                    Icon::ChevronRight
+                } else {
+                    Icon::ChevronDown
+                },
+                14.,
+                t.muted,
+            ))
             .child(section_title(title, &t))
-            .child(div().text_size(px(11.)).text_color(t.muted).child(count.to_string()))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(t.muted)
+                    .child(count.to_string()),
+            )
             .child(div().flex_1())
             .children(eye)
             .pr_1()
@@ -614,7 +824,11 @@ impl Workspace {
         list = list.child(self.group_header(Group::Paths, "Paths", self.doc.paths.len(), t, cx));
         if !self.collapsed.contains(&Group::Paths) {
             if self.doc.paths.is_empty() {
-                list = list.child(label(t, "No paths yet — use New path in the toolbar").pl_2().py_1());
+                list = list.child(
+                    label(t, "No paths yet — use New path in the toolbar")
+                        .pl_2()
+                        .py_1(),
+                );
             }
             for (i, path) in self.doc.paths.iter().enumerate() {
                 let expanded = self.expanded_paths.contains(&i);
@@ -629,9 +843,33 @@ impl Workspace {
                         }
                         cx.notify();
                     }))
-                    .child(icon(if expanded { Icon::ChevronDown } else { Icon::ChevronRight }, 14., t.muted));
-                let lead = div().flex().items_center().gap_1().child(chevron).child(icon(Icon::Route, 14., t.fg));
-                list = list.child(self.outline_row(Row { id: format!("path-{i}").into(), lead, name: path.name.clone(), detail: format!("{:.2} m", path.length() / 1000.), selects: Selection::Path(i), depth: 0 }, t, cx));
+                    .child(icon(
+                        if expanded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        14.,
+                        t.muted,
+                    ));
+                let lead = div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(chevron)
+                    .child(icon(Icon::Route, 14., t.fg));
+                list = list.child(self.outline_row(
+                    Row {
+                        id: format!("path-{i}").into(),
+                        lead,
+                        name: path.name.clone(),
+                        detail: format!("{:.2} m", path.length() / 1000.),
+                        selects: Selection::Path(i),
+                        depth: 0,
+                    },
+                    t,
+                    cx,
+                ));
                 if expanded {
                     for index in 0..=path.segments.len() {
                         let lead = div()
@@ -640,25 +878,73 @@ impl Workspace {
                             .text_size(px(10.))
                             .text_color(t.muted)
                             .child(index.to_string());
-                        list = list.child(self.outline_row(Row { id: format!("waypoint-{i}-{index}").into(), lead, name: waypoint_label(path, index), detail: String::new(), selects: Selection::Waypoint { path: i, index }, depth: 1 }, t, cx));
+                        list = list.child(self.outline_row(
+                            Row {
+                                id: format!("waypoint-{i}-{index}").into(),
+                                lead,
+                                name: waypoint_label(path, index),
+                                detail: String::new(),
+                                selects: Selection::Waypoint { path: i, index },
+                                depth: 1,
+                            },
+                            t,
+                            cx,
+                        ));
                     }
                 }
             }
         }
 
-        list = list.child(self.group_header(Group::Obstacles, "Obstacles", self.doc.map.obstacles.len(), t, cx));
+        list = list.child(self.group_header(
+            Group::Obstacles,
+            "Obstacles",
+            self.doc.map.obstacles.len(),
+            t,
+            cx,
+        ));
         if !self.collapsed.contains(&Group::Obstacles) {
             for (i, o) in self.doc.map.obstacles.iter().enumerate() {
                 let lead = div().flex().child(icon(shape_icon(&o.shape), 14., t.fg));
-                list = list.child(self.outline_row(Row { id: format!("obstacle-{i}").into(), lead, name: o.name.clone(), detail: String::new(), selects: Selection::Obstacle(i), depth: 0 }, t, cx));
+                list = list.child(self.outline_row(
+                    Row {
+                        id: format!("obstacle-{i}").into(),
+                        lead,
+                        name: o.name.clone(),
+                        detail: String::new(),
+                        selects: Selection::Obstacle(i),
+                        depth: 0,
+                    },
+                    t,
+                    cx,
+                ));
             }
         }
 
-        list = list.child(self.group_header(Group::Regions, "Regions", self.doc.map.regions.len(), t, cx));
+        list = list.child(self.group_header(
+            Group::Regions,
+            "Regions",
+            self.doc.map.regions.len(),
+            t,
+            cx,
+        ));
         if !self.collapsed.contains(&Group::Regions) {
             for (i, r) in self.doc.map.regions.iter().enumerate() {
-                let lead = div().size(px(10.)).rounded_full().bg(canvas::region_color(t, r.color));
-                list = list.child(self.outline_row(Row { id: format!("region-{i}").into(), lead, name: r.name.clone(), detail: String::new(), selects: Selection::Region(i), depth: 0 }, t, cx));
+                let lead = div()
+                    .size(px(10.))
+                    .rounded_full()
+                    .bg(canvas::region_color(t, r.color));
+                list = list.child(self.outline_row(
+                    Row {
+                        id: format!("region-{i}").into(),
+                        lead,
+                        name: r.name.clone(),
+                        detail: String::new(),
+                        selects: Selection::Region(i),
+                        depth: 0,
+                    },
+                    t,
+                    cx,
+                ));
             }
         }
         list
@@ -671,11 +957,17 @@ impl Workspace {
             Selection::Waypoint { path, .. } => self.render_waypoint(t, cx).map(|d| {
                 let name = self.doc.paths[path].name.clone();
                 d.child(
-                    button_icon("select-parent-path", Some(Icon::Route), &format!("Path: {name}"), false, t)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.selection = Selection::Path(path);
-                            cx.notify();
-                        })),
+                    button_icon(
+                        "select-parent-path",
+                        Some(Icon::Route),
+                        &format!("Path: {name}"),
+                        false,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selection = Selection::Path(path);
+                        cx.notify();
+                    })),
                 )
             }),
             Selection::Obstacle(_) | Selection::Region(_) => self.render_shape(t, cx),
@@ -687,18 +979,30 @@ impl Workspace {
                 .gap_1()
                 .py_3()
                 .child(div().text_size(px(13.)).child("Nothing selected"))
-                .child(label(t, "Click a path, waypoint or shape on the table or in the outline."))
+                .child(label(
+                    t,
+                    "Click a path, waypoint or shape on the table or in the outline.",
+                ))
         })
     }
 
     pub(super) fn render_robot(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         section(t)
             .child(self.fields(
-                &[Field::RobotLength, Field::RobotWidth, Field::RobotOffsetX, Field::RobotOffsetY, Field::RobotMargin],
+                &[
+                    Field::RobotLength,
+                    Field::RobotWidth,
+                    Field::RobotOffsetX,
+                    Field::RobotOffsetY,
+                    Field::RobotMargin,
+                ],
                 t,
                 cx,
             ))
-            .child(label(t, "The offset moves the body relative to the rotation centre (x forward, y left)."))
+            .child(label(
+                t,
+                "The offset moves the body relative to the rotation centre (x forward, y left).",
+            ))
     }
 
     pub(super) fn render_environment(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
@@ -711,18 +1015,35 @@ impl Workspace {
             .and_then(|p| p.file_name())
             .map_or("None".to_string(), |n| n.to_string_lossy().into_owned());
         section(t)
-            .child(self.fields(&[Field::MapName, Field::MapYear, Field::MapWidth, Field::MapHeight], t, cx))
+            .child(self.fields(
+                &[
+                    Field::MapName,
+                    Field::MapYear,
+                    Field::MapWidth,
+                    Field::MapHeight,
+                ],
+                t,
+                cx,
+            ))
             .child(label(t, "Origin"))
             .child(
                 div()
                     .flex()
                     .gap_1()
-                    .child(chip("origin-bl", "Bottom-left", origin == Origin::BottomLeft, t).on_click(cx.listener(
-                        |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::BottomLeft),
-                    )))
-                    .child(chip("origin-tl", "Top-left", origin == Origin::TopLeft, t).on_click(cx.listener(
-                        |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::TopLeft),
-                    ))),
+                    .child(
+                        chip("origin-bl", "Bottom-left", origin == Origin::BottomLeft, t).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.edit_doc(cx, |d| d.map.origin = Origin::BottomLeft)
+                            }),
+                        ),
+                    )
+                    .child(
+                        chip("origin-tl", "Top-left", origin == Origin::TopLeft, t).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.edit_doc(cx, |d| d.map.origin = Origin::TopLeft)
+                            }),
+                        ),
+                    ),
             )
             .child(Self::info(t, "Background", background))
             .child(
@@ -730,18 +1051,30 @@ impl Workspace {
                     .flex()
                     .flex_wrap()
                     .gap_1()
-                    .child(button_icon("bg-set", None, "Set image", false, t).on_click(cx.listener(
-                        |this, _, w, cx| this.pick_background(w, cx),
-                    )))
-                    .child(button_icon("bg-clear", None, "Clear", false, t).on_click(cx.listener(
-                        |this, _, _, cx| this.edit_doc(cx, |d| d.map.background = None),
-                    )))
+                    .child(
+                        button_icon("bg-set", None, "Set image", false, t)
+                            .on_click(cx.listener(|this, _, w, cx| this.pick_background(w, cx))),
+                    )
+                    .child(
+                        button_icon("bg-clear", None, "Clear", false, t).on_click(cx.listener(
+                            |this, _, _, cx| this.edit_doc(cx, |d| d.map.background = None),
+                        )),
+                    ),
             )
             .child(section_title("Template", t))
-            .child(label(t, "Save this table, its obstacles, regions and the robot to start new projects from."))
+            .child(label(
+                t,
+                "Save this table, its obstacles, regions and the robot to start new projects from.",
+            ))
             .child(
-                button_icon("save-template", Some(Icon::Save), "Save as template", false, t)
-                    .on_click(cx.listener(|this, _, _, cx| this.save_template(cx))),
+                button_icon(
+                    "save-template",
+                    Some(Icon::Save),
+                    "Save as template",
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.save_template(cx))),
             )
     }
 
@@ -750,7 +1083,9 @@ impl Workspace {
             .project_path
             .as_ref()
             .and_then(|p| p.file_name())
-            .map_or("Not saved yet".to_string(), |n| n.to_string_lossy().into_owned());
+            .map_or("Not saved yet".to_string(), |n| {
+                n.to_string_lossy().into_owned()
+            });
         section(t)
             .child(Self::info(t, "File", file))
             .child(
@@ -758,18 +1093,32 @@ impl Workspace {
                     .flex()
                     .flex_wrap()
                     .gap_1()
-                    .child(button_icon("project-open", Some(Icon::FolderOpen), "Open", false, t).on_click(
-                        cx.listener(|this, _, w, cx| this.open_project(&OpenProject, w, cx)),
-                    ))
-                    .child(button_icon("project-save", Some(Icon::Save), "Save", false, t).on_click(
-                        cx.listener(|this, _, w, cx| this.save_project(&SaveProject, w, cx)),
-                    ))
-                    .child(button_icon("project-save-as", None, "Save as…", false, t).on_click(cx.listener(
-                        |this, _, w, cx| this.save_project_as(&SaveProjectAs, w, cx),
-                    ))),
+                    .child(
+                        button_icon("project-open", Some(Icon::FolderOpen), "Open", false, t)
+                            .on_click(
+                                cx.listener(|this, _, w, cx| {
+                                    this.open_project(&OpenProject, w, cx)
+                                }),
+                            ),
+                    )
+                    .child(
+                        button_icon("project-save", Some(Icon::Save), "Save", false, t).on_click(
+                            cx.listener(|this, _, w, cx| this.save_project(&SaveProject, w, cx)),
+                        ),
+                    )
+                    .child(
+                        button_icon("project-save-as", None, "Save as…", false, t).on_click(
+                            cx.listener(|this, _, w, cx| {
+                                this.save_project_as(&SaveProjectAs, w, cx)
+                            }),
+                        ),
+                    ),
             )
             .child(section_title("Export", t))
-            .child(label(t, "JSON with the start pose and every segment's parameters, as edited here."))
+            .child(label(
+                t,
+                "JSON with the start pose and every segment's parameters, as edited here.",
+            ))
             .child(
                 primary_button("project-export", Some(Icon::Download), "Export JSON", t)
                     .on_click(cx.listener(|this, _, w, cx| this.export_json(&ExportJson, w, cx))),

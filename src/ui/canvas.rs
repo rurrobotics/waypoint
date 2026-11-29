@@ -6,7 +6,8 @@
 use std::f64::consts::{PI, TAU};
 
 use gpui::{
-    App, Bounds, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, TextRun, Window, font, point, px, size,
+    App, Bounds, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, TextRun, Window, font, point,
+    px, size,
 };
 
 use crate::geom::collision::Report;
@@ -35,7 +36,9 @@ pub struct View {
 impl View {
     pub fn fit(table: Vec2, canvas: Vec2) -> Self {
         let pad = 48.;
-        let zoom = ((canvas.x - 2. * pad) / table.x).min((canvas.y - 2. * pad) / table.y).max(0.01);
+        let zoom = ((canvas.x - 2. * pad) / table.x)
+            .min((canvas.y - 2. * pad) / table.y)
+            .max(0.01);
         let pan = (canvas - table * zoom) * 0.5;
         Self { pan, zoom }
     }
@@ -124,7 +127,11 @@ pub fn handles(path: &Path, x: &Xform) -> Vec<(Handle, Vec2, Option<Vec2>)> {
     let start = x.to_screen(path.start.pos());
     // Every rotation knob sits the same way beside its waypoint.
     let rotate_knob = |at: Vec2, theta: f64| at + x.dir(theta + HEADING_KNOB_ANGLE) * HEADING_KNOB;
-    knobs.push((Handle::StartHeading, rotate_knob(start, path.start.theta), Some(start)));
+    knobs.push((
+        Handle::StartHeading,
+        rotate_knob(start, path.start.theta),
+        Some(start),
+    ));
     points.push((Handle::Pose(0), start, None));
 
     for (i, seg) in path.segments.iter().enumerate() {
@@ -136,15 +143,27 @@ pub fn handles(path: &Path, x: &Xform) -> Vec<(Handle, Vec2, Option<Vec2>)> {
             }
             SegmentKind::Turn { angle, radius, .. } => {
                 let arc = Arc::new(from, angle, radius, seg.reverse);
-                knobs.push((Handle::ArcRadius(i), x.to_screen(arc.pose_at(angle / 2.).pos()), None));
+                knobs.push((
+                    Handle::ArcRadius(i),
+                    x.to_screen(arc.pose_at(angle / 2.).pos()),
+                    None,
+                ));
                 points.push((Handle::ArcEnd(i), end, None));
             }
             SegmentKind::Hermite { to: target, t0, t1 } => {
                 let h = Hermite::new(from, target, t0, t1, seg.reverse);
                 let (c0, c1) = h.bezier_controls();
-                knobs.push((Handle::Tangent0(i), x.to_screen(c0), Some(x.to_screen(h.p0))));
+                knobs.push((
+                    Handle::Tangent0(i),
+                    x.to_screen(c0),
+                    Some(x.to_screen(h.p0)),
+                ));
                 knobs.push((Handle::Tangent1(i), x.to_screen(c1), Some(end)));
-                knobs.push((Handle::EndHeading(i), rotate_knob(end, target.theta), Some(end)));
+                knobs.push((
+                    Handle::EndHeading(i),
+                    rotate_knob(end, target.theta),
+                    Some(end),
+                ));
                 points.push((Handle::Pose(i + 1), end, None));
             }
             SegmentKind::Straight { .. } => points.push((Handle::Pose(i + 1), end, None)),
@@ -174,40 +193,72 @@ const ROTATE_KNOB: f64 = 28.;
 /// anchor a guide line is drawn from (for the rotation knob).
 pub fn shape_handles(shape: &Shape, x: &Xform) -> Vec<(ShapeHandle, Vec2, Option<Vec2>)> {
     match shape {
-        Shape::Rect { center, size, rotation } => {
+        Shape::Rect {
+            center,
+            size,
+            rotation,
+        } => {
             // Above the edge facing the rectangle's local +y.
             let top = x.to_screen(*center + Vec2::from_angle(rotation + PI / 2.) * (size.y / 2.));
             let knob = top + x.dir(rotation + PI / 2.) * ROTATE_KNOB;
             let mut out = vec![(ShapeHandle::Rotate, knob, Some(top))];
             let corners = crate::geom::shape::rect_corners(*center, *size, *rotation);
-            out.extend(corners.iter().enumerate().map(|(i, &c)| (ShapeHandle::Corner(i), x.to_screen(c), None)));
+            out.extend(
+                corners
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &c)| (ShapeHandle::Corner(i), x.to_screen(c), None)),
+            );
             out
         }
         Shape::Circle { center, radius } => {
-            vec![(ShapeHandle::Radius, x.to_screen(*center + vec2(*radius, 0.)), None)]
+            vec![(
+                ShapeHandle::Radius,
+                x.to_screen(*center + vec2(*radius, 0.)),
+                None,
+            )]
         }
         Shape::Polygon { points } => {
             // Polygons store no rotation, so the knob points from the centre
             // through the middle of the first edge and turns with the shape.
             let center = shape.center();
             let c = x.to_screen(center);
-            let towards = points.first().zip(points.get(1)).map(|(&a, &b)| a.lerp(b, 0.5) - center);
-            let angle = towards.filter(|d| d.length() > 1e-6).map_or(PI / 2., Vec2::angle);
-            let reach = points.iter().map(|&p| x.to_screen(p).distance(c)).fold(0., f64::max);
+            let towards = points
+                .first()
+                .zip(points.get(1))
+                .map(|(&a, &b)| a.lerp(b, 0.5) - center);
+            let angle = towards
+                .filter(|d| d.length() > 1e-6)
+                .map_or(PI / 2., Vec2::angle);
+            let reach = points
+                .iter()
+                .map(|&p| x.to_screen(p).distance(c))
+                .fold(0., f64::max);
             let knob = c + x.dir(angle) * (reach + ROTATE_KNOB);
             let mut out = vec![(ShapeHandle::Rotate, knob, Some(c))];
-            out.extend(points.iter().enumerate().map(|(i, &p)| (ShapeHandle::Vertex(i), x.to_screen(p), None)));
+            out.extend(
+                points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &p)| (ShapeHandle::Vertex(i), x.to_screen(p), None)),
+            );
             out
         }
     }
 }
 
 pub fn hit_shape_handle(shape: &Shape, x: &Xform, mouse: Vec2) -> Option<ShapeHandle> {
-    shape_handles(shape, x).into_iter().find(|(_, p, _)| p.distance(mouse) <= HIT_RADIUS).map(|(h, _, _)| h)
+    shape_handles(shape, x)
+        .into_iter()
+        .find(|(_, p, _)| p.distance(mouse) <= HIT_RADIUS)
+        .map(|(h, _, _)| h)
 }
 
 pub fn hit_handle(path: &Path, x: &Xform, mouse: Vec2) -> Option<Handle> {
-    handles(path, x).into_iter().find(|(_, p, _)| p.distance(mouse) <= HIT_RADIUS).map(|(h, _, _)| h)
+    handles(path, x)
+        .into_iter()
+        .find(|(_, p, _)| p.distance(mouse) <= HIT_RADIUS)
+        .map(|(h, _, _)| h)
 }
 
 /// Waypoint index a handle belongs to (for selection).
@@ -256,11 +307,24 @@ pub enum Selection {
 pub enum Preview {
     #[default]
     None,
-    Shape { shape: Shape, region: Option<RegionColor> },
-    Polygon { points: Vec<Vec2>, cursor: Option<Vec2>, region: Option<RegionColor> },
-    Measure { from: Vec2, to: Vec2 },
+    Shape {
+        shape: Shape,
+        region: Option<RegionColor>,
+    },
+    Polygon {
+        points: Vec<Vec2>,
+        cursor: Option<Vec2>,
+        region: Option<RegionColor>,
+    },
+    Measure {
+        from: Vec2,
+        to: Vec2,
+    },
     /// Segments that clicking would append to the active path.
-    Ghost { path: Path, from: usize },
+    Ghost {
+        path: Path,
+        from: usize,
+    },
 }
 
 /// A region snap about to happen.
@@ -378,8 +442,18 @@ impl Painter<'_> {
         }
     }
 
-    fn square(&mut self, c: Vec2, half: f64, fill: impl Into<Hsla>, border: impl Into<Hsla>, border_w: f64) {
-        let bounds = Bounds::new(pt(c - vec2(half, half)), size(px(2. * half as f32), px(2. * half as f32)));
+    fn square(
+        &mut self,
+        c: Vec2,
+        half: f64,
+        fill: impl Into<Hsla>,
+        border: impl Into<Hsla>,
+        border_w: f64,
+    ) {
+        let bounds = Bounds::new(
+            pt(c - vec2(half, half)),
+            size(px(2. * half as f32), px(2. * half as f32)),
+        );
         self.window.paint_quad(gpui::quad(
             bounds,
             px(0.),
@@ -390,7 +464,15 @@ impl Painter<'_> {
         ));
     }
 
-    fn text(&mut self, s: &str, at: Vec2, size_px: f64, color: impl Into<Hsla>, font: Font, center: bool) {
+    fn text(
+        &mut self,
+        s: &str,
+        at: Vec2,
+        size_px: f64,
+        color: impl Into<Hsla>,
+        font: Font,
+        center: bool,
+    ) {
         if s.is_empty() {
             return;
         }
@@ -402,10 +484,25 @@ impl Painter<'_> {
             underline: None,
             strikethrough: None,
         };
-        let line = self.window.text_system().shape_line(s.to_string().into(), px(size_px as f32), &[run], None);
+        let line = self.window.text_system().shape_line(
+            s.to_string().into(),
+            px(size_px as f32),
+            &[run],
+            None,
+        );
         let w = f32::from(line.width) as f64;
-        let origin = if center { at - vec2(w / 2., size_px * 0.62) } else { at - vec2(0., size_px * 0.62) };
-        line.paint(pt(origin), px((size_px * 1.25) as f32), self.window, self.cx).ok();
+        let origin = if center {
+            at - vec2(w / 2., size_px * 0.62)
+        } else {
+            at - vec2(0., size_px * 0.62)
+        };
+        line.paint(
+            pt(origin),
+            px((size_px * 1.25) as f32),
+            self.window,
+            self.cx,
+        )
+        .ok();
     }
 
     /// A robot footprint (screen corners in `Robot::corners` order, so
@@ -445,11 +542,16 @@ impl Painter<'_> {
 }
 
 fn mono(weight: FontWeight) -> Font {
-    Font { weight, ..font(FONT_MONO) }
+    Font {
+        weight,
+        ..font(FONT_MONO)
+    }
 }
 
 fn circle_points(c: Vec2, r: f64, n: usize) -> Vec<Vec2> {
-    (0..n).map(|i| c + Vec2::from_angle(TAU * i as f64 / n as f64) * r).collect()
+    (0..n)
+        .map(|i| c + Vec2::from_angle(TAU * i as f64 / n as f64) * r)
+        .collect()
 }
 
 /// Screen polyline for every segment of `samples` (turns in place are skipped).
@@ -470,7 +572,11 @@ fn segment_polylines(samples: &[Sample], segments: usize, x: &Xform) -> Vec<Vec<
 }
 
 pub fn format_mm(v: f64) -> String {
-    if (v - v.round()).abs() < 0.05 { format!("{}", v.round() as i64) } else { format!("{v:.1}") }
+    if (v - v.round()).abs() < 0.05 {
+        format!("{}", v.round() as i64)
+    } else {
+        format!("{v:.1}")
+    }
 }
 
 pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -480,7 +586,12 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
     let t = frame.theme;
     let x = Xform::new(frame.view, to_vec(bounds.origin), &frame.doc);
     let map = &frame.doc.map;
-    let table = [vec2(0., 0.), vec2(map.width, 0.), vec2(map.width, map.height), vec2(0., map.height)];
+    let table = [
+        vec2(0., 0.),
+        vec2(map.width, 0.),
+        vec2(map.width, map.height),
+        vec2(0., map.height),
+    ];
 
     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
         let mut p = Painter { window, cx, x };
@@ -494,12 +605,20 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             }
             let mut v = step;
             while v < map.width - 1e-6 {
-                p.stroke(&[x.to_screen(vec2(v, 0.)), x.to_screen(vec2(v, map.height))], 1., color);
+                p.stroke(
+                    &[x.to_screen(vec2(v, 0.)), x.to_screen(vec2(v, map.height))],
+                    1.,
+                    color,
+                );
                 v += step;
             }
             let mut v = step;
             while v < map.height - 1e-6 {
-                p.stroke(&[x.to_screen(vec2(0., v)), x.to_screen(vec2(map.width, v))], 1., color);
+                p.stroke(
+                    &[x.to_screen(vec2(0., v)), x.to_screen(vec2(map.width, v))],
+                    1.,
+                    color,
+                );
                 v += step;
             }
         }
@@ -509,13 +628,27 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         let mut v = 0.;
         while v <= map.width + 1e-6 {
             let s = x.to_screen(vec2(v, if x.y_down { 0. } else { map.height }));
-            p.text(&format_mm(v), s - vec2(0., 16.), 10., t.muted, label.clone(), true);
+            p.text(
+                &format_mm(v),
+                s - vec2(0., 16.),
+                10.,
+                t.muted,
+                label.clone(),
+                true,
+            );
             v += 500.;
         }
         let mut v = 0.;
         while v <= map.height + 1e-6 {
             let s = x.to_screen(vec2(0., v));
-            p.text(&format_mm(v), s - vec2(34., 0.), 10., t.muted, label.clone(), false);
+            p.text(
+                &format_mm(v),
+                s - vec2(34., 0.),
+                10.,
+                t.muted,
+                label.clone(),
+                false,
+            );
             v += 500.;
         }
 
@@ -525,9 +658,20 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             let pts = p.shape_points(&region.shape);
             p.fill(&pts, alpha(c, 0.28));
             let selected = frame.selection == Selection::Region(i);
-            p.stroke_closed(&pts, if selected { 4. } else { 2. }, if selected { t.fg.into() } else { alpha(c, 1.) });
+            p.stroke_closed(
+                &pts,
+                if selected { 4. } else { 2. },
+                if selected { t.fg.into() } else { alpha(c, 1.) },
+            );
             let center = x.to_screen(region.shape.center());
-            p.text(&region.name, center, 11., t.fg, mono(FontWeight::BOLD), true);
+            p.text(
+                &region.name,
+                center,
+                11.,
+                t.fg,
+                mono(FontWeight::BOLD),
+                true,
+            );
         }
         // Swept footprint and collisions of the active path.
         if let (Some(ai), true) = (frame.active_path, frame.show_sweep)
@@ -535,18 +679,27 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             && !path.hidden
         {
             let robot = &frame.doc.robot;
-            let colliding = frame.report.as_ref().map(|r| r.colliding.as_slice()).unwrap_or(&[]);
+            let colliding = frame
+                .report
+                .as_ref()
+                .map(|r| r.colliding.as_slice())
+                .unwrap_or(&[]);
             let ghost = alpha(t.muted, 0.35);
             let mut last: Option<Sample> = None;
             for (k, s) in samples.iter().enumerate() {
                 let hit = colliding.get(k).copied().unwrap_or(false);
                 let due = last.is_none_or(|l| {
-                    (s.s - l.s) * x.zoom >= 14. || (s.in_place && (s.pose.theta - l.pose.theta).abs() >= PI / 12.)
+                    (s.s - l.s) * x.zoom >= 14.
+                        || (s.in_place && (s.pose.theta - l.pose.theta).abs() >= PI / 12.)
                 });
                 if !due {
                     continue;
                 }
-                let body: Vec<Vec2> = robot.corners(s.pose).iter().map(|&c| x.to_screen(c)).collect();
+                let body: Vec<Vec2> = robot
+                    .corners(s.pose)
+                    .iter()
+                    .map(|&c| x.to_screen(c))
+                    .collect();
                 if hit {
                     p.fill(&body, alpha(t.danger, 0.10));
                     p.stroke_closed(&body, 1.5, alpha(t.danger, 0.85));
@@ -572,9 +725,20 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             let pts = p.shape_points(&obstacle.shape);
             p.fill(&pts, alpha(t.fg, 0.22));
             let selected = frame.selection == Selection::Obstacle(i);
-            p.stroke_closed(&pts, if selected { 4. } else { 2. }, if selected { t.accent } else { t.fg });
+            p.stroke_closed(
+                &pts,
+                if selected { 4. } else { 2. },
+                if selected { t.accent } else { t.fg },
+            );
             let center = x.to_screen(obstacle.shape.center());
-            p.text(&obstacle.name, center, 11., t.fg, mono(FontWeight::BOLD), true);
+            p.text(
+                &obstacle.name,
+                center,
+                11.,
+                t.fg,
+                mono(FontWeight::BOLD),
+                true,
+            );
         }
 
         // Paths: inactive first, active on top.
@@ -628,8 +792,14 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                     let from = poses[si].theta;
                     let n = ((angle.abs() / (PI / 24.)).ceil() as usize).max(2);
                     let r = 24.;
-                    let arc: Vec<Vec2> = (0..=n).map(|k| c + x.dir(from + angle * k as f64 / n as f64) * r).collect();
-                    let color = if Some(si) == selected_seg { t.accent } else { t.fg };
+                    let arc: Vec<Vec2> = (0..=n)
+                        .map(|k| c + x.dir(from + angle * k as f64 / n as f64) * r)
+                        .collect();
+                    let color = if Some(si) == selected_seg {
+                        t.accent
+                    } else {
+                        t.fg
+                    };
                     p.stroke(&arc, 2.5, color);
                     // Arrow head at the end of the sweep.
                     let tip = *arc.last().unwrap();
@@ -638,7 +808,14 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                     let side = tangent.perp() * 4.;
                     p.fill(&[tip, back + side, back - side], color);
                     let mid = c + x.dir(from + angle / 2.) * (r + 14.);
-                    p.text(&format!("{:.0}°", angle.to_degrees()), mid, 10., color, mono(FontWeight::BOLD), true);
+                    p.text(
+                        &format!("{:.0}°", angle.to_degrees()),
+                        mid,
+                        10.,
+                        color,
+                        mono(FontWeight::BOLD),
+                        true,
+                    );
                 }
             }
             // Body heading ticks at each waypoint.
@@ -651,7 +828,13 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                 && sp == i
                 && let Some(pose) = poses.get(index)
             {
-                let body: Vec<Vec2> = frame.doc.robot.corners(*pose).iter().map(|&c| x.to_screen(c)).collect();
+                let body: Vec<Vec2> = frame
+                    .doc
+                    .robot
+                    .corners(*pose)
+                    .iter()
+                    .map(|&c| x.to_screen(c))
+                    .collect();
                 p.robot_body(&body, t.accent);
             }
 
@@ -668,10 +851,21 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                     Handle::Pose(_) | Handle::ArcEnd(_) => {
                         let idx = handle_waypoint(h);
                         let selected = selected_wp == Some(idx);
-                        let fill: Hsla = if selected { t.accent.into() } else { t.bg.into() };
+                        let fill: Hsla = if selected {
+                            t.accent.into()
+                        } else {
+                            t.bg.into()
+                        };
                         p.square(at, 7., fill, t.fg, 2.);
                         let num = format!("{idx}");
-                        p.text(&num, at + vec2(14., -12.), 10., t.fg, mono(FontWeight::BOLD), false);
+                        p.text(
+                            &num,
+                            at + vec2(14., -12.),
+                            10.,
+                            t.fg,
+                            mono(FontWeight::BOLD),
+                            false,
+                        );
                     }
                     // A ring for rotating, as on obstacles and regions.
                     Handle::StartHeading | Handle::TurnKnob(_) | Handle::EndHeading(_) => {
@@ -710,9 +904,14 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         // Region snap: the offset outline being snapped to and the target.
         if let Some(hint) = &frame.snap_hint {
             let outline: Vec<Vec2> = match &hint.outline {
-                Some(crate::geom::snap::Outline::Polygon(pts)) => pts.iter().map(|&q| x.to_screen(q)).collect(),
+                Some(crate::geom::snap::Outline::Polygon(pts)) => {
+                    pts.iter().map(|&q| x.to_screen(q)).collect()
+                }
                 Some(crate::geom::snap::Outline::Circle { center, radius }) => {
-                    circle_points(*center, *radius, 64).into_iter().map(|q| x.to_screen(q)).collect()
+                    circle_points(*center, *radius, 64)
+                        .into_iter()
+                        .map(|q| x.to_screen(q))
+                        .collect()
                 }
                 None => Vec::new(),
             };
@@ -729,7 +928,15 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             if let Some(mid) = hint.edge_mid {
                 let m = x.to_screen(mid);
                 let r = 5.;
-                p.fill(&[m + vec2(0., -r), m + vec2(r, 0.), m + vec2(0., r), m + vec2(-r, 0.)], t.accent);
+                p.fill(
+                    &[
+                        m + vec2(0., -r),
+                        m + vec2(r, 0.),
+                        m + vec2(0., r),
+                        m + vec2(-r, 0.),
+                    ],
+                    t.accent,
+                );
             }
             let at = x.to_screen(hint.point);
             let ring = circle_points(at, 5., 20);
@@ -749,7 +956,11 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                 }
                 p.dashed(&pts, 2., 6., preview_color(region));
             }
-            Preview::Polygon { points, cursor, region } => {
+            Preview::Polygon {
+                points,
+                cursor,
+                region,
+            } => {
                 let mut pts: Vec<Vec2> = points.iter().map(|&q| x.to_screen(q)).collect();
                 if let Some(c) = cursor {
                     pts.push(x.to_screen(*c));
@@ -766,8 +977,19 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                 p.square(a, 3., t.accent, t.accent, 0.);
                 p.square(b, 3., t.accent, t.accent, 0.);
                 let d = *to - *from;
-                let label = format!("{} mm  {:.1}°", format_mm(d.length()), d.angle().to_degrees());
-                p.text(&label, b + vec2(12., 14.), 11., t.accent, mono(FontWeight::BOLD), false);
+                let label = format!(
+                    "{} mm  {:.1}°",
+                    format_mm(d.length()),
+                    d.angle().to_degrees()
+                );
+                p.text(
+                    &label,
+                    b + vec2(12., 14.),
+                    11.,
+                    t.accent,
+                    mono(FontWeight::BOLD),
+                    false,
+                );
             }
             Preview::Ghost { path, from } => {
                 let samples = path.sample(4. / x.zoom);
@@ -776,7 +998,13 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                     p.dashed(line, 2., 6., alpha(t.fg, 0.55));
                 }
                 if let Some(end) = path.poses().last() {
-                    p.square(x.to_screen(end.pos()), 5., alpha(t.bg, 0.6), alpha(t.fg, 0.6), 2.);
+                    p.square(
+                        x.to_screen(end.pos()),
+                        5.,
+                        alpha(t.bg, 0.6),
+                        alpha(t.fg, 0.6),
+                        2.,
+                    );
                 }
             }
         }
@@ -790,7 +1018,21 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         let o = x.to_screen(Vec2::ZERO);
         p.stroke(&[o, o + x.dir(0.) * 56.], 3., t.danger);
         p.stroke(&[o, o + x.dir(PI / 2.) * 56.], 3., t.success);
-        p.text("X", o + x.dir(0.) * 66., 10., t.danger, mono(FontWeight::BOLD), true);
-        p.text("Y", o + x.dir(PI / 2.) * 66., 10., t.success, mono(FontWeight::BOLD), true);
+        p.text(
+            "X",
+            o + x.dir(0.) * 66.,
+            10.,
+            t.danger,
+            mono(FontWeight::BOLD),
+            true,
+        );
+        p.text(
+            "Y",
+            o + x.dir(PI / 2.) * 66.,
+            10.,
+            t.success,
+            mono(FontWeight::BOLD),
+            true,
+        );
     });
 }

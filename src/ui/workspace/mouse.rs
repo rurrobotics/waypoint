@@ -1,6 +1,9 @@
 use std::f64::consts::{PI, TAU};
 
-use gpui::{Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, Window, px};
+use gpui::{
+    Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ScrollWheelEvent, Window, px,
+};
 
 use super::{Drag, FinishShape, Layer, Pending, SegTool, ShapeTool, Workspace};
 use crate::geom::path::{Arc, travel_heading};
@@ -41,7 +44,10 @@ impl Workspace {
         if self.snap <= 0. || m.alt {
             return p;
         }
-        vec2((p.x / self.snap).round() * self.snap, (p.y / self.snap).round() * self.snap)
+        vec2(
+            (p.x / self.snap).round() * self.snap,
+            (p.y / self.snap).round() * self.snap,
+        )
     }
 
     /// Regions and obstacles that can be snapped to (snapping on, hidden or
@@ -51,7 +57,12 @@ impl Workspace {
         let map = &self.doc.map;
         let regions = map.regions.iter().map(|r| (!r.snap, &r.shape));
         let obstacles = map.obstacles.iter().map(|o| (!o.snap, &o.shape));
-        regions.chain(obstacles).enumerate().filter(|(_, (off, _))| !off).map(|(i, (_, s))| (i, s)).collect()
+        regions
+            .chain(obstacles)
+            .enumerate()
+            .filter(|(_, (off, _))| !off)
+            .map(|(i, (_, s))| (i, s))
+            .collect()
     }
 
     /// The shape of snap target `i` (numbered as in [`Self::snap_targets`]).
@@ -73,17 +84,28 @@ impl Workspace {
         if !self.region_snap_active(m) {
             return None;
         }
-        snap::snap(world, &self.snap_targets(), 0., REGION_CAPTURE_PX / self.view.zoom)
+        snap::snap(
+            world,
+            &self.snap_targets(),
+            0.,
+            REGION_CAPTURE_PX / self.view.zoom,
+        )
     }
 
     /// Region snap if it applies, otherwise grid snap.
     fn snap_to_regions(&self, world: Vec2, m: &Modifiers) -> Vec2 {
-        self.region_snap(world, m).map_or_else(|| self.snap_point(world, m), |s| s.point)
+        self.region_snap(world, m)
+            .map_or_else(|| self.snap_point(world, m), |s| s.point)
     }
 
     /// Waypoint snap: the robot flat against a region's edge (see
     /// [`Self::robot_snap_flush`]), centred on that edge when aimed for.
-    pub(super) fn waypoint_snap(&self, world: Vec2, m: &Modifiers, heading_at: impl Fn(Vec2) -> f64) -> Option<Flush> {
+    pub(super) fn waypoint_snap(
+        &self,
+        world: Vec2,
+        m: &Modifiers,
+        heading_at: impl Fn(Vec2) -> f64,
+    ) -> Option<Flush> {
         self.robot_snap_flush(world, m, heading_at)
     }
 
@@ -92,16 +114,31 @@ impl Workspace {
     /// capture distance of touching that region (with the gap), returns its
     /// centre and heading there. `heading_at` gives the arrival heading for a
     /// position.
-    pub(super) fn robot_snap_flush(&self, world: Vec2, m: &Modifiers, heading_at: impl Fn(Vec2) -> f64) -> Option<Flush> {
+    pub(super) fn robot_snap_flush(
+        &self,
+        world: Vec2,
+        m: &Modifiers,
+        heading_at: impl Fn(Vec2) -> f64,
+    ) -> Option<Flush> {
         if !self.region_snap_active(m) {
             return None;
         }
         let capture = ROBOT_CAPTURE_PX / self.view.zoom;
         let gap = self.region_snap_margin;
-        let body = |theta: f64| self.doc.robot.corners(Pose { x: 0., y: 0., theta }).to_vec();
+        let body = |theta: f64| {
+            self.doc
+                .robot
+                .corners(Pose {
+                    x: 0.,
+                    y: 0.,
+                    theta,
+                })
+                .to_vec()
+        };
         let side = self.snap_side as f64 * std::f64::consts::FRAC_PI_2;
-        let flush_at =
-            |shape: &Shape, p: Vec2| Some(snap::flush_heading(snap::nearest_edge_normal(shape, p)?, heading_at(p)) + side);
+        let flush_at = |shape: &Shape, p: Vec2| {
+            Some(snap::flush_heading(snap::nearest_edge_normal(shape, p)?, heading_at(p)) + side)
+        };
 
         // The closest region whose flush pose is within reach.
         let (region, shape, mut point) = self
@@ -109,7 +146,8 @@ impl Workspace {
             .into_iter()
             .filter_map(|(i, shape)| {
                 let only = [(i, shape)];
-                let s = snap::snap_robot(world, &body(flush_at(shape, world)?), &only, gap, capture)?;
+                let s =
+                    snap::snap_robot(world, &body(flush_at(shape, world)?), &only, gap, capture)?;
                 Some((i, shape, s.point))
             })
             .min_by(|a, b| a.2.distance(world).total_cmp(&b.2.distance(world)))?;
@@ -142,7 +180,12 @@ impl Workspace {
                 edge_mid = Some(mid);
             }
         }
-        Some(Flush { point, heading, region, edge_mid })
+        Some(Flush {
+            point,
+            heading,
+            region,
+            edge_mid,
+        })
     }
 
     /// Up/Down while snapped: turn the next (or previous) side to the region.
@@ -152,11 +195,23 @@ impl Workspace {
             return;
         }
         self.snap_side = (self.snap_side + step).rem_euclid(4);
-        if let (Drag::Handle { path, handle, inserted }, Some(hover)) = (&self.drag, self.hover) {
+        if let (
+            Drag::Handle {
+                path,
+                handle,
+                inserted,
+            },
+            Some(hover),
+        ) = (&self.drag, self.hover)
+        {
             let (path, handle, inserted) = (*path, *handle, *inserted);
             let m = self.modifiers;
             let inserted = self.drag_handle(path, handle, hover, &m, inserted);
-            self.drag = Drag::Handle { path, handle, inserted };
+            self.drag = Drag::Handle {
+                path,
+                handle,
+                inserted,
+            };
             self.refresh(cx);
         }
         cx.notify();
@@ -204,7 +259,10 @@ impl Workspace {
         {
             let end = path.end_pose().pos();
             let d = world - end;
-            return (end + Vec2::from_angle(snap_angle(d.angle())) * d.length(), None);
+            return (
+                end + Vec2::from_angle(snap_angle(d.angle())) * d.length(),
+                None,
+            );
         }
         // A turn in place doesn't move the robot, so there's nothing to snap.
         if self.seg_tool != SegTool::TurnInPlace
@@ -237,7 +295,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn canvas_mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn canvas_mouse_down(
+        &mut self,
+        e: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.canvas_focus);
         self.status = None;
         let Some(x) = self.xform() else { return };
@@ -265,7 +328,11 @@ impl Workspace {
         {
             let angle = (world - shape.center()).angle();
             self.begin_drag_edit();
-            self.drag = Drag::ShapeHandle { handle, start: shape, angle };
+            self.drag = Drag::ShapeHandle {
+                handle,
+                start: shape,
+                angle,
+            };
             cx.notify();
             return;
         }
@@ -276,9 +343,16 @@ impl Workspace {
             && !self.doc.paths[ai].hidden
             && let Some(h) = canvas::hit_handle(&self.doc.paths[ai], &x, mouse)
         {
-            self.selection = Selection::Waypoint { path: ai, index: canvas::handle_waypoint(h) };
+            self.selection = Selection::Waypoint {
+                path: ai,
+                index: canvas::handle_waypoint(h),
+            };
             self.begin_drag_edit();
-            self.drag = Drag::Handle { path: ai, handle: h, inserted: false };
+            self.drag = Drag::Handle {
+                path: ai,
+                handle: h,
+                inserted: false,
+            };
             cx.notify();
             return;
         }
@@ -292,7 +366,12 @@ impl Workspace {
                 let p = self.snap_point(world, &e.modifiers);
                 match kind {
                     ShapeTool::Polygon => self.polygon_click(p, mouse, e.click_count, &x),
-                    _ => self.drag = Drag::Create { start: p, current: p },
+                    _ => {
+                        self.drag = Drag::Create {
+                            start: p,
+                            current: p,
+                        }
+                    }
                 }
             }
             // Click, then click (or drag and release).
@@ -318,7 +397,10 @@ impl Workspace {
                 && matches!(h, Handle::Pose(_) | Handle::ArcEnd(_))
             {
                 self.active_path = Some(i);
-                self.selection = Selection::Waypoint { path: i, index: canvas::handle_waypoint(h) };
+                self.selection = Selection::Waypoint {
+                    path: i,
+                    index: canvas::handle_waypoint(h),
+                };
                 return;
             }
         }
@@ -337,9 +419,21 @@ impl Workspace {
             return;
         }
 
-        let picked = if let Some(i) = self.doc.map.obstacles.iter().rposition(|o| !o.hidden && o.shape.contains(world)) {
+        let picked = if let Some(i) = self
+            .doc
+            .map
+            .obstacles
+            .iter()
+            .rposition(|o| !o.hidden && o.shape.contains(world))
+        {
             Selection::Obstacle(i)
-        } else if let Some(i) = self.doc.map.regions.iter().rposition(|r| !r.hidden && r.shape.contains(world)) {
+        } else if let Some(i) = self
+            .doc
+            .map
+            .regions
+            .iter()
+            .rposition(|r| !r.hidden && r.shape.contains(world))
+        {
             Selection::Region(i)
         } else {
             Selection::None
@@ -347,7 +441,9 @@ impl Workspace {
         self.selection = picked;
         if picked != Selection::None {
             self.begin_drag_edit();
-            self.drag = Drag::Object { last: self.snap_point(world, &self.modifiers) };
+            self.drag = Drag::Object {
+                last: self.snap_point(world, &self.modifiers),
+            };
         }
     }
 
@@ -357,7 +453,10 @@ impl Workspace {
         match self.active_path {
             None => {
                 let n = self.doc.paths.len() + 1;
-                self.doc.paths.push(Path::new(format!("Path {n}"), Pose::new(target, flush.unwrap_or(0.))));
+                self.doc.paths.push(Path::new(
+                    format!("Path {n}"),
+                    Pose::new(target, flush.unwrap_or(0.)),
+                ));
                 let i = self.doc.paths.len() - 1;
                 self.active_path = Some(i);
                 self.selection = Selection::Waypoint { path: i, index: 0 };
@@ -424,11 +523,22 @@ impl Workspace {
         let map = &mut self.doc.map;
         if region {
             let n = map.regions.len() + 1;
-            map.regions.push(Region { name: format!("Region {n}"), color, shape, hidden: false, snap: true });
+            map.regions.push(Region {
+                name: format!("Region {n}"),
+                color,
+                shape,
+                hidden: false,
+                snap: true,
+            });
             self.selection = Selection::Region(map.regions.len() - 1);
         } else {
             let n = map.obstacles.len() + 1;
-            map.obstacles.push(Obstacle { name: format!("Obstacle {n}"), shape, hidden: false, snap: true });
+            map.obstacles.push(Obstacle {
+                name: format!("Obstacle {n}"),
+                shape,
+                hidden: false,
+                snap: true,
+            });
             self.selection = Selection::Obstacle(map.obstacles.len() - 1);
         }
         self.history.push(before);
@@ -436,7 +546,9 @@ impl Workspace {
     }
 
     fn created_shape(&self, start: Vec2, current: Vec2) -> Option<Shape> {
-        let Some(Pending::Shape { kind, .. }) = self.pending else { return None };
+        let Some(Pending::Shape { kind, .. }) = self.pending else {
+            return None;
+        };
         match kind {
             ShapeTool::Rect => {
                 let mut d = current - start;
@@ -445,21 +557,33 @@ impl Workspace {
                     let side = d.x.abs().max(d.y.abs());
                     d = vec2(side.copysign(d.x), side.copysign(d.y));
                 }
-                (d.x.abs() > 1. && d.y.abs() > 1.).then(|| Shape::rect_from_corners(start, start + d))
+                (d.x.abs() > 1. && d.y.abs() > 1.)
+                    .then(|| Shape::rect_from_corners(start, start + d))
             }
             ShapeTool::Circle => {
                 let r = start.distance(current);
-                (r > 1.).then_some(Shape::Circle { center: start, radius: r })
+                (r > 1.).then_some(Shape::Circle {
+                    center: start,
+                    radius: r,
+                })
             }
             ShapeTool::Polygon => None,
         }
     }
 
-    pub(super) fn mouse_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn mouse_move(
+        &mut self,
+        e: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.modifiers = e.modifiers;
         let mouse = canvas::to_vec(e.position);
         let x = self.xform();
-        let over_canvas = self.canvas_bounds.get().is_some_and(|b| b.contains(&e.position));
+        let over_canvas = self
+            .canvas_bounds
+            .get()
+            .is_some_and(|b| b.contains(&e.position));
         self.hover = x.filter(|_| over_canvas).map(|x| x.to_world(mouse));
 
         // Released outside the window: finish whatever was going on.
@@ -475,7 +599,10 @@ impl Workspace {
                 if self.pending == Some(Pending::Measure)
                     && let (Some(x), Some((from, _))) = (x, self.measure)
                 {
-                    self.measure = Some((from, self.measure_end(from, x.to_world(mouse), &e.modifiers)));
+                    self.measure = Some((
+                        from,
+                        self.measure_end(from, x.to_world(mouse), &e.modifiers),
+                    ));
                 }
             }
             Drag::Pan { last } => {
@@ -483,10 +610,19 @@ impl Workspace {
                 self.auto_fit = false;
                 self.drag = Drag::Pan { last: mouse };
             }
-            Drag::Handle { path, handle, inserted } => {
+            Drag::Handle {
+                path,
+                handle,
+                inserted,
+            } => {
                 if let Some(x) = x {
-                    let inserted = self.drag_handle(path, handle, x.to_world(mouse), &e.modifiers, inserted);
-                    self.drag = Drag::Handle { path, handle, inserted };
+                    let inserted =
+                        self.drag_handle(path, handle, x.to_world(mouse), &e.modifiers, inserted);
+                    self.drag = Drag::Handle {
+                        path,
+                        handle,
+                        inserted,
+                    };
                     self.refresh(cx);
                 }
             }
@@ -505,7 +641,11 @@ impl Workspace {
                     }
                 }
             }
-            Drag::ShapeHandle { handle, ref start, angle } => {
+            Drag::ShapeHandle {
+                handle,
+                ref start,
+                angle,
+            } => {
                 if let Some(x) = x {
                     let start = start.clone();
                     let world = x.to_world(mouse);
@@ -525,18 +665,49 @@ impl Workspace {
             }
             Drag::Measure => {
                 if let (Some(x), Some((from, _))) = (x, self.measure) {
-                    self.measure = Some((from, self.measure_end(from, x.to_world(mouse), &e.modifiers)));
+                    self.measure = Some((
+                        from,
+                        self.measure_end(from, x.to_world(mouse), &e.modifiers),
+                    ));
                 }
             }
-            Drag::DockWidth { side, start_x, start } => {
+            Drag::DockWidth {
+                side,
+                start_x,
+                start,
+            } => {
                 let dx = (mouse.x - start_x) as f32;
-                self.layout.set_width(side, if side == Side::Left { start + dx } else { start - dx });
+                self.layout.set_width(
+                    side,
+                    if side == Side::Left {
+                        start + dx
+                    } else {
+                        start - dx
+                    },
+                );
             }
-            Drag::DockSplit { side, index, start_y, start } => {
-                let height = self.canvas_bounds.get().map_or(600., |b| f32::from(b.size.height));
-                self.layout.resize_split(side, index, start, (mouse.y - start_y) as f32 / height.max(1.));
+            Drag::DockSplit {
+                side,
+                index,
+                start_y,
+                start,
+            } => {
+                let height = self
+                    .canvas_bounds
+                    .get()
+                    .map_or(600., |b| f32::from(b.size.height));
+                self.layout.resize_split(
+                    side,
+                    index,
+                    start,
+                    (mouse.y - start_y) as f32 / height.max(1.),
+                );
             }
-            Drag::Scrub { field, start_x, start } => {
+            Drag::Scrub {
+                field,
+                start_x,
+                start,
+            } => {
                 let mut k = field.step();
                 if e.modifiers.shift {
                     k *= 10.;
@@ -577,7 +748,10 @@ impl Workspace {
                     self.pending = None;
                 }
             }
-            Drag::Handle { .. } | Drag::Object { .. } | Drag::ShapeHandle { .. } | Drag::Scrub { .. } => {
+            Drag::Handle { .. }
+            | Drag::Object { .. }
+            | Drag::ShapeHandle { .. }
+            | Drag::Scrub { .. } => {
                 self.snap_side = 0;
                 self.end_drag_edit();
             }
@@ -592,12 +766,18 @@ impl Workspace {
         }
         if let Some(start) = self.number(field) {
             self.begin_drag_edit();
-            self.drag = Drag::Scrub { field, start_x: x, start };
+            self.drag = Drag::Scrub {
+                field,
+                start_x: x,
+                start,
+            };
         }
     }
 
     pub(super) fn scroll(&mut self, e: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(b) = self.canvas_bounds.get() else { return };
+        let Some(b) = self.canvas_bounds.get() else {
+            return;
+        };
         let dy = f32::from(e.delta.pixel_delta(px(20.)).y) as f64;
         if dy == 0. {
             return;
@@ -610,7 +790,14 @@ impl Workspace {
 
     /// `start` with one of its handles dragged to `world`, or `None` when the
     /// result isn't allowed (a concave polygon).
-    fn reshaped(&self, start: &Shape, handle: ShapeHandle, angle0: f64, world: Vec2, m: &Modifiers) -> Option<Shape> {
+    fn reshaped(
+        &self,
+        start: &Shape,
+        handle: ShapeHandle,
+        angle0: f64,
+        world: Vec2,
+        m: &Modifiers,
+    ) -> Option<Shape> {
         let center = start.center();
         let rotation_delta = || {
             let a = (world - center).angle() - angle0;
@@ -618,7 +805,14 @@ impl Workspace {
         };
         let mut shape = start.clone();
         match (&mut shape, handle) {
-            (Shape::Rect { center, size, rotation }, ShapeHandle::Corner(i)) => {
+            (
+                Shape::Rect {
+                    center,
+                    size,
+                    rotation,
+                },
+                ShapeHandle::Corner(i),
+            ) => {
                 // Work in the rectangle's frame; the opposite corner stays put.
                 let corners = crate::geom::shape::rect_corners(*center, *size, *rotation);
                 let fixed = corners[(i + 2) % 4].sub_rotated(*center, *rotation);
@@ -633,7 +827,9 @@ impl Workspace {
                 *center += fixed.lerp(moved, 0.5).rotated(*rotation);
             }
             (Shape::Rect { rotation, .. }, ShapeHandle::Rotate) => {
-                let Shape::Rect { rotation: r0, .. } = start else { return None };
+                let Shape::Rect { rotation: r0, .. } = start else {
+                    return None;
+                };
                 let mut r = crate::geom::vec::wrap_angle(r0 + rotation_delta());
                 if m.shift {
                     r = snap_angle(r);
@@ -655,7 +851,9 @@ impl Workspace {
             }
             (Shape::Polygon { points }, ShapeHandle::Rotate) => {
                 let a = rotation_delta();
-                points.iter_mut().for_each(|p| *p = center + (*p - center).rotated(a));
+                points
+                    .iter_mut()
+                    .for_each(|p| *p = center + (*p - center).rotated(a));
             }
             _ => return None,
         }
@@ -664,15 +862,35 @@ impl Workspace {
 
     /// Drags handle `h`; returns whether a lining-up turn after the dragged
     /// waypoint is now inserted (`inserted`: whether it was before).
-    fn drag_handle(&mut self, ai: usize, h: Handle, world: Vec2, m: &Modifiers, inserted: bool) -> bool {
+    fn drag_handle(
+        &mut self,
+        ai: usize,
+        h: Handle,
+        world: Vec2,
+        m: &Modifiers,
+        inserted: bool,
+    ) -> bool {
         let flush = match h {
             Handle::Pose(i) => self.waypoint_snap(world, m, |p| self.dragged_heading(ai, i, p)),
             _ => None,
         };
-        let snapped = flush.as_ref().map_or_else(|| self.snap_point(world, m), |f| f.point);
-        let start_theta = self.drag_snapshot.as_ref().and_then(|d| d.paths.get(ai)).map(|p| p.start.theta);
+        let snapped = flush
+            .as_ref()
+            .map_or_else(|| self.snap_point(world, m), |f| f.point);
+        let start_theta = self
+            .drag_snapshot
+            .as_ref()
+            .and_then(|d| d.paths.get(ai))
+            .map(|p| p.start.theta);
         let inserted = match h {
-            Handle::Pose(i) => self.line_up(ai, i, snapped, flush.map(|f| f.heading), start_theta, inserted),
+            Handle::Pose(i) => self.line_up(
+                ai,
+                i,
+                snapped,
+                flush.map(|f| f.heading),
+                start_theta,
+                inserted,
+            ),
             _ => inserted,
         };
         if matches!(h, Handle::Pose(_)) {
@@ -705,7 +923,11 @@ impl Workspace {
                     let v0 = poses[s].pos() - arc.center;
                     let v1 = world - arc.center;
                     let delta = v0.cross(v1).atan2(v0.dot(v1));
-                    let mut a = if *angle >= 0. { delta.rem_euclid(TAU) } else { -(-delta).rem_euclid(TAU) };
+                    let mut a = if *angle >= 0. {
+                        delta.rem_euclid(TAU)
+                    } else {
+                        -(-delta).rem_euclid(TAU)
+                    };
                     if m.shift {
                         a = snap_angle(a);
                     }
@@ -778,13 +1000,22 @@ impl Workspace {
         }
         path.fix_auto_turns();
         let here = path.poses()[i].theta;
-        let next_turn = path.segments.get_mut(i).and_then(|seg| match &mut seg.kind {
-            SegmentKind::Turn { angle, radius, auto: false } if radius.abs() < 1e-6 => Some(angle),
-            _ => None,
-        });
+        let next_turn = path
+            .segments
+            .get_mut(i)
+            .and_then(|seg| match &mut seg.kind {
+                SegmentKind::Turn {
+                    angle,
+                    radius,
+                    auto: false,
+                } if radius.abs() < 1e-6 => Some(angle),
+                _ => None,
+            });
         match (heading, next_turn) {
             // Already flush: a turn this drag added has nothing left to do.
-            (Some(h), Some(_)) if inserted && crate::geom::vec::wrap_angle(h - here).abs() <= 1e-3 => {
+            (Some(h), Some(_))
+                if inserted && crate::geom::vec::wrap_angle(h - here).abs() <= 1e-3 =>
+            {
                 path.segments.remove(i);
                 inserted = false;
             }
@@ -810,7 +1041,10 @@ impl Workspace {
         if let Drag::Create { start, current } = self.drag {
             return self
                 .created_shape(start, current)
-                .map_or(Preview::None, |shape| Preview::Shape { shape, region: self.region_preview() });
+                .map_or(Preview::None, |shape| Preview::Shape {
+                    shape,
+                    region: self.region_preview(),
+                });
         }
         if let Some((from, to)) = self.measure {
             return Preview::Measure { from, to };

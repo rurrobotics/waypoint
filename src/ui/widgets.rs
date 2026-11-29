@@ -1,8 +1,8 @@
 //! Small building blocks: section labels, toggles, buttons and badges.
 
 use gpui::{
-    AnyView, App, Context, Div, ElementId, FontWeight, Hsla, MouseButton, Rgba, SharedString, Stateful, Svg, Window, div, prelude::*, px,
-    svg,
+    AnyView, App, Context, Div, ElementId, FontWeight, Hsla, MouseButton, Rgba, SharedString,
+    Stateful, Svg, Window, div, prelude::*, px, svg,
 };
 
 use crate::assets::Icon;
@@ -16,7 +16,11 @@ fn pressable(d: Stateful<Div>) -> Stateful<Div> {
 }
 
 pub fn icon(icon: Icon, size: f32, color: impl Into<Hsla>) -> Svg {
-    svg().path(icon.path()).size(px(size)).flex_none().text_color(color.into())
+    svg()
+        .path(icon.path())
+        .size(px(size))
+        .flex_none()
+        .text_color(color.into())
 }
 
 /// Hover tooltip content.
@@ -26,17 +30,33 @@ impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Theme::get(cx);
         // A tooltip is its own view: it doesn't inherit the workspace font.
-        div().font_family(FONT_SANS).px_2().py_1().rounded(RADIUS).bg(t.fg).text_color(t.bg).text_size(px(12.)).child(self.0.clone())
+        div()
+            .font_family(FONT_SANS)
+            .px_2()
+            .py_1()
+            .rounded(RADIUS)
+            .bg(t.fg)
+            .text_color(t.bg)
+            .text_size(px(12.))
+            .child(self.0.clone())
     }
 }
 
-pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+pub fn tooltip(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |_, cx| cx.new(|_| Tooltip(text.clone())).into()
 }
 
 /// Square icon-only button with a tooltip; `active` fills it like a pressed toggle.
-pub fn icon_button(id: impl Into<ElementId>, i: Icon, tip: &str, active: bool, t: &Theme) -> Stateful<Div> {
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    i: Icon,
+    tip: &str,
+    active: bool,
+    t: &Theme,
+) -> Stateful<Div> {
     let t = *t;
     pressable(div().id(id))
         .flex()
@@ -55,17 +75,30 @@ pub fn icon_button(id: impl Into<ElementId>, i: Icon, tip: &str, active: bool, t
 
 /// Small semibold section heading.
 pub fn section_title(title: &str, t: &Theme) -> Div {
-    div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(t.fg).child(title.to_string())
+    div()
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.fg)
+        .child(title.to_string())
 }
 
 /// A panel section separated from the next by a hairline.
 pub fn section(t: &Theme) -> Div {
-    div().flex().flex_col().gap_2().py_3().border_b_1().border_color(t.border)
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .py_3()
+        .border_b_1()
+        .border_color(t.border)
 }
 
 /// Secondary text label.
 pub fn label(t: &Theme, text: impl Into<gpui::SharedString>) -> Div {
-    div().text_size(px(12.)).text_color(t.muted).child(text.into())
+    div()
+        .text_size(px(12.))
+        .text_color(t.muted)
+        .child(text.into())
 }
 
 /// Toggle: subtle outline, filled with the accent when active.
@@ -73,7 +106,13 @@ pub fn chip(id: impl Into<ElementId>, text: &str, active: bool, t: &Theme) -> St
     chip_icon(id, None, text, active, t)
 }
 
-pub fn chip_icon(id: impl Into<ElementId>, i: Option<Icon>, text: &str, active: bool, t: &Theme) -> Stateful<Div> {
+pub fn chip_icon(
+    id: impl Into<ElementId>,
+    i: Option<Icon>,
+    text: &str,
+    active: bool,
+    t: &Theme,
+) -> Stateful<Div> {
     let t = *t;
     pressable(div().id(id))
         .flex()
@@ -85,14 +124,28 @@ pub fn chip_icon(id: impl Into<ElementId>, i: Option<Icon>, text: &str, active: 
         .border_1()
         .text_size(px(12.))
         .cursor_pointer()
-        .when(active, |d| d.bg(t.accent).border_color(t.accent).text_color(t.accent_fg))
-        .when(!active, move |d| d.border_color(t.border).hover(move |s| s.bg(t.elevated)))
-        .when_some(i, |d, i| d.child(icon(i, 14., if active { t.accent_fg } else { t.fg })))
+        .when(active, |d| {
+            d.bg(t.accent)
+                .border_color(t.accent)
+                .text_color(t.accent_fg)
+        })
+        .when(!active, move |d| {
+            d.border_color(t.border).hover(move |s| s.bg(t.elevated))
+        })
+        .when_some(i, |d, i| {
+            d.child(icon(i, 14., if active { t.accent_fg } else { t.fg }))
+        })
         .child(text.to_string())
 }
 
 /// Outline button with an optional leading icon; `danger` tints the hover red.
-pub fn button_icon(id: impl Into<ElementId>, i: Option<Icon>, text: &str, danger: bool, t: &Theme) -> Stateful<Div> {
+pub fn button_icon(
+    id: impl Into<ElementId>,
+    i: Option<Icon>,
+    text: &str,
+    danger: bool,
+    t: &Theme,
+) -> Stateful<Div> {
     let t = *t;
     pressable(div().id(id))
         .flex()
@@ -107,15 +160,30 @@ pub fn button_icon(id: impl Into<ElementId>, i: Option<Icon>, text: &str, danger
         .text_size(px(12.))
         .cursor_pointer()
         .group("button")
-        .hover(move |s| if danger { s.bg(t.danger).border_color(t.danger).text_color(t.danger_fg) } else { s.bg(t.elevated) })
+        .hover(move |s| {
+            if danger {
+                s.bg(t.danger)
+                    .border_color(t.danger)
+                    .text_color(t.danger_fg)
+            } else {
+                s.bg(t.elevated)
+            }
+        })
         .when_some(i, |d, i| {
-            d.child(icon(i, 14., t.fg).when(danger, |s| s.group_hover("button", move |s| s.text_color(t.danger_fg))))
+            d.child(icon(i, 14., t.fg).when(danger, |s| {
+                s.group_hover("button", move |s| s.text_color(t.danger_fg))
+            }))
         })
         .child(text.to_string())
 }
 
 /// Filled primary button.
-pub fn primary_button(id: impl Into<ElementId>, i: Option<Icon>, text: &str, t: &Theme) -> Stateful<Div> {
+pub fn primary_button(
+    id: impl Into<ElementId>,
+    i: Option<Icon>,
+    text: &str,
+    t: &Theme,
+) -> Stateful<Div> {
     pressable(div().id(id))
         .flex()
         .items_center()

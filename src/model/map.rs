@@ -82,7 +82,14 @@ pub enum RegionColor {
 }
 
 impl RegionColor {
-    pub const ALL: [RegionColor; 6] = [Self::Blue, Self::Green, Self::Amber, Self::Red, Self::Violet, Self::Gray];
+    pub const ALL: [RegionColor; 6] = [
+        Self::Blue,
+        Self::Green,
+        Self::Amber,
+        Self::Red,
+        Self::Violet,
+        Self::Gray,
+    ];
 }
 
 impl Default for Map {
@@ -107,7 +114,10 @@ pub const ASSET_PREFIX: &str = "asset:";
 impl Map {
     /// The embedded asset path of the background, if it isn't a file on disk.
     pub fn background_asset(&self) -> Option<&str> {
-        self.background.as_ref()?.to_str()?.strip_prefix(ASSET_PREFIX)
+        self.background
+            .as_ref()?
+            .to_str()?
+            .strip_prefix(ASSET_PREFIX)
     }
 
     pub fn size(&self) -> Vec2 {
@@ -124,21 +134,36 @@ mod tests {
         let mut map = Map::default();
         map.obstacles.push(Obstacle {
             name: "Ramp".into(),
-            shape: Shape::Rect { center: vec2(1500., 1800.), size: vec2(1200., 400.), rotation: 0. },
+            shape: Shape::Rect {
+                center: vec2(1500., 1800.),
+                size: vec2(1200., 400.),
+                rotation: 0.,
+            },
             hidden: false,
             snap: true,
         });
         map.regions.push(Region {
             name: "Start".into(),
             color: RegionColor::Blue,
-            shape: Shape::Circle { center: vec2(200., 200.), radius: 150. },
+            shape: Shape::Circle {
+                center: vec2(200., 200.),
+                radius: 150.,
+            },
             hidden: true,
             snap: false,
         });
         let json = serde_json::to_string(&map).unwrap();
         // `hidden` is only written when set, `snap` only when off.
-        assert!(json.contains(r#"{"name":"Ramp","type":"rect","center":[1500.0,1800.0]"#), "{json}");
-        assert!(json.contains(r#"{"name":"Start","color":"blue","hidden":true,"snap":false,"type":"circle""#), "{json}");
+        assert!(
+            json.contains(r#"{"name":"Ramp","type":"rect","center":[1500.0,1800.0]"#),
+            "{json}"
+        );
+        assert!(
+            json.contains(
+                r#"{"name":"Start","color":"blue","hidden":true,"snap":false,"type":"circle""#
+            ),
+            "{json}"
+        );
         assert_eq!(serde_json::from_str::<Map>(&json).unwrap(), map);
     }
 

@@ -9,16 +9,19 @@
 
 use std::f64::consts::FRAC_PI_2;
 
+use super::collision::segment_point_distance;
 use super::shape::Shape;
 use super::vec::{Vec2, wrap_angle};
-use super::collision::segment_point_distance;
 
 /// A region's edges moved inwards by the snap margin.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outline {
     /// Convex polygon (also used for rectangles), counter-clockwise.
     Polygon(Vec<Vec2>),
-    Circle { center: Vec2, radius: f64 },
+    Circle {
+        center: Vec2,
+        radius: f64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,7 +37,10 @@ pub fn outline(shape: &Shape, margin: f64) -> Option<Outline> {
     match shape {
         Shape::Circle { center, radius } => {
             let r = radius - margin;
-            (r > 1e-6).then_some(Outline::Circle { center: *center, radius: r })
+            (r > 1e-6).then_some(Outline::Circle {
+                center: *center,
+                radius: r,
+            })
         }
         _ => {
             let mut pts = shape.vertices()?;
@@ -49,7 +55,8 @@ pub fn outline(shape: &Shape, margin: f64) -> Option<Outline> {
             }
             let inset = inset_convex(&pts, margin);
             // Collapsed or turned inside out: the margin is wider than the shape.
-            (signed_area(&inset) > 1e-6 && edges_keep_direction(&pts, &inset)).then_some(Outline::Polygon(inset))
+            (signed_area(&inset) > 1e-6 && edges_keep_direction(&pts, &inset))
+                .then_some(Outline::Polygon(inset))
         }
     }
 }
@@ -115,29 +122,50 @@ fn region_polygon(shape: &Shape) -> Option<Vec<Vec2>> {
 /// grown by `gap` (negative: overlap). A convex polygon, counter-clockwise.
 pub fn contact_outline(shape: &Shape, gap: f64, body: &[Vec2]) -> Option<Vec<Vec2>> {
     let region = region_polygon(shape)?;
-    let grown = if gap == 0. { region } else { inset_convex(&region, -gap) };
+    let grown = if gap == 0. {
+        region
+    } else {
+        inset_convex(&region, -gap)
+    };
     if signed_area(&grown) <= 1e-6 {
         return None;
     }
     // Minkowski sum of the grown region and the footprint mirrored about the
     // centre: the centre is on its boundary exactly when the two touch.
-    let sums: Vec<Vec2> = grown.iter().flat_map(|&r| body.iter().map(move |&f| r - f)).collect();
+    let sums: Vec<Vec2> = grown
+        .iter()
+        .flat_map(|&r| body.iter().map(move |&f| r - f))
+        .collect();
     let hull = convex_hull(sums);
     (hull.len() >= 3).then_some(hull)
 }
 
 /// Snaps the robot's centre `p` onto the nearest contact outline within
 /// `capture` (mm), approaching from outside or overlapping slightly.
-pub fn snap_robot(p: Vec2, body: &[Vec2], regions: &[(usize, &Shape)], gap: f64, capture: f64) -> Option<Snap> {
+pub fn snap_robot(
+    p: Vec2,
+    body: &[Vec2],
+    regions: &[(usize, &Shape)],
+    gap: f64,
+    capture: f64,
+) -> Option<Snap> {
     let mut best: Option<(f64, Snap)> = None;
     for &(region, shape) in regions {
-        let Some(hull) = contact_outline(shape, gap, body) else { continue };
+        let Some(hull) = contact_outline(shape, gap, body) else {
+            continue;
+        };
         let n = hull.len();
         for i in 0..n {
             let (a, b) = (hull[i], hull[(i + 1) % n]);
             let d = segment_point_distance(a, b, p);
             if d <= capture && best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, Snap { point: project(a, b, p), region }));
+                best = Some((
+                    d,
+                    Snap {
+                        point: project(a, b, p),
+                        region,
+                    },
+                ));
             }
         }
     }
@@ -154,7 +182,9 @@ pub fn nearest_edge(shape: &Shape, p: Vec2) -> Option<(Vec2, Vec2)> {
     let n = pts.len();
     (0..n)
         .map(|i| (pts[i], pts[(i + 1) % n]))
-        .min_by(|(a, b), (c, d)| segment_point_distance(*a, *b, p).total_cmp(&segment_point_distance(*c, *d, p)))
+        .min_by(|(a, b), (c, d)| {
+            segment_point_distance(*a, *b, p).total_cmp(&segment_point_distance(*c, *d, p))
+        })
 }
 
 /// Outward normal of the region edge nearest to `p` (radial for circles).
@@ -191,8 +221,11 @@ fn convex_hull(mut pts: Vec<Vec2>) -> Vec<Vec2> {
     let mut hull: Vec<Vec2> = Vec::with_capacity(pts.len() * 2);
     for pass in 0..2 {
         let start = hull.len();
-        let iter: Box<dyn Iterator<Item = &Vec2>> =
-            if pass == 0 { Box::new(pts.iter()) } else { Box::new(pts.iter().rev()) };
+        let iter: Box<dyn Iterator<Item = &Vec2>> = if pass == 0 {
+            Box::new(pts.iter())
+        } else {
+            Box::new(pts.iter().rev())
+        };
         for &p in iter {
             while hull.len() >= start + 2 {
                 let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
@@ -217,7 +250,11 @@ fn signed_area(pts: &[Vec2]) -> f64 {
 fn project(a: Vec2, b: Vec2, p: Vec2) -> Vec2 {
     let ab = b - a;
     let len2 = ab.dot(ab);
-    let t = if len2 < 1e-12 { 0. } else { ((p - a).dot(ab) / len2).clamp(0., 1.) };
+    let t = if len2 < 1e-12 {
+        0.
+    } else {
+        ((p - a).dot(ab) / len2).clamp(0., 1.)
+    };
     a + ab * t
 }
 
@@ -267,61 +304,132 @@ mod tests {
     use crate::geom::vec::{Pose, vec2};
 
     fn robot() -> Robot {
-        Robot { length: 300., width: 200., offset: Vec2::ZERO, margin: 0. }
+        Robot {
+            length: 300.,
+            width: 200.,
+            offset: Vec2::ZERO,
+            margin: 0.,
+        }
     }
 
     /// Body corners relative to the centre at `theta`.
     fn body(theta: f64) -> Vec<Vec2> {
-        robot().corners(Pose { x: 0., y: 0., theta }).to_vec()
+        robot()
+            .corners(Pose {
+                x: 0.,
+                y: 0.,
+                theta,
+            })
+            .to_vec()
     }
 
     #[test]
     fn robot_front_snaps_against_an_edge() {
         // Region spanning x 1000..1400; the robot drives along +x towards it.
-        let r = Shape::Rect { center: vec2(1200., 500.), size: vec2(400., 400.), rotation: 0. };
+        let r = Shape::Rect {
+            center: vec2(1200., 500.),
+            size: vec2(400., 400.),
+            rotation: 0.,
+        };
         let s = snap_robot(vec2(840., 480.), &body(0.), &[(0, &r)], 0., 20.).unwrap();
         // Centre half a length (150) before the edge: the front face touches.
-        assert!((s.point.x - 850.).abs() < 1e-9 && (s.point.y - 480.).abs() < 1e-9, "{:?}", s.point);
-        let corners = robot().corners(Pose { x: s.point.x, y: s.point.y, theta: 0. });
+        assert!(
+            (s.point.x - 850.).abs() < 1e-9 && (s.point.y - 480.).abs() < 1e-9,
+            "{:?}",
+            s.point
+        );
+        let corners = robot().corners(Pose {
+            x: s.point.x,
+            y: s.point.y,
+            theta: 0.,
+        });
         assert!(shape_clearance(&corners, &r) < 1e-6);
 
         // With a 30 mm gap the robot stops 30 mm short; slightly overlapping also snaps out.
         let s = snap_robot(vec2(835., 480.), &body(0.), &[(0, &r)], 30., 20.).unwrap();
         assert!((s.point.x - 820.).abs() < 1e-9, "{:?}", s.point);
-        let corners = robot().corners(Pose { x: s.point.x, y: s.point.y, theta: 0. });
+        let corners = robot().corners(Pose {
+            x: s.point.x,
+            y: s.point.y,
+            theta: 0.,
+        });
         assert!((shape_clearance(&corners, &r) - 30.).abs() < 1e-6);
 
         // Far away: no snap.
-        assert_eq!(snap_robot(vec2(500., 480.), &body(0.), &[(0, &r)], 0., 20.), None);
+        assert_eq!(
+            snap_robot(vec2(500., 480.), &body(0.), &[(0, &r)], 0., 20.),
+            None
+        );
     }
 
     #[test]
     fn robot_side_snaps_when_driving_past() {
         // Robot heading +x passes below the region: its left side touches the bottom edge.
-        let r = Shape::Rect { center: vec2(1200., 500.), size: vec2(400., 400.), rotation: 0. };
+        let r = Shape::Rect {
+            center: vec2(1200., 500.),
+            size: vec2(400., 400.),
+            rotation: 0.,
+        };
         let s = snap_robot(vec2(1200., 210.), &body(0.), &[(0, &r)], 0., 20.).unwrap();
         // Half the width (100) below the bottom edge at y = 300.
-        assert!((s.point.y - 200.).abs() < 1e-9 && (s.point.x - 1200.).abs() < 1e-9, "{:?}", s.point);
+        assert!(
+            (s.point.y - 200.).abs() < 1e-9 && (s.point.x - 1200.).abs() < 1e-9,
+            "{:?}",
+            s.point
+        );
     }
 
     #[test]
     fn robot_touches_a_circle_region() {
-        let r = Shape::Circle { center: vec2(0., 0.), radius: 100. };
+        let r = Shape::Circle {
+            center: vec2(0., 0.),
+            radius: 100.,
+        };
         // Heading +x, the side (100 mm from the centre) faces the circle: centre near y = -200.
         let s = snap_robot(vec2(0., -210.), &body(0.), &[(4, &r)], 0., 20.).unwrap();
         assert_eq!(s.region, 4);
-        let corners = robot().corners(Pose { x: s.point.x, y: s.point.y, theta: 0. });
+        let corners = robot().corners(Pose {
+            x: s.point.x,
+            y: s.point.y,
+            theta: 0.,
+        });
         // Touching within the 48-gon's approximation of the circle.
-        assert!(shape_clearance(&corners, &r) < 2., "{}", shape_clearance(&corners, &r));
+        assert!(
+            shape_clearance(&corners, &r) < 2.,
+            "{}",
+            shape_clearance(&corners, &r)
+        );
     }
 
     #[test]
     fn nearest_edge_normals_point_outwards() {
-        let r = Shape::Rect { center: vec2(1200., 500.), size: vec2(400., 400.), rotation: 0. };
-        assert!(nearest_edge_normal(&r, vec2(850., 480.)).unwrap().distance(vec2(-1., 0.)) < 1e-9);
-        assert!(nearest_edge_normal(&r, vec2(1200., 150.)).unwrap().distance(vec2(0., -1.)) < 1e-9);
-        let c = Shape::Circle { center: vec2(0., 0.), radius: 50. };
-        assert!(nearest_edge_normal(&c, vec2(0., 200.)).unwrap().distance(vec2(0., 1.)) < 1e-9);
+        let r = Shape::Rect {
+            center: vec2(1200., 500.),
+            size: vec2(400., 400.),
+            rotation: 0.,
+        };
+        assert!(
+            nearest_edge_normal(&r, vec2(850., 480.))
+                .unwrap()
+                .distance(vec2(-1., 0.))
+                < 1e-9
+        );
+        assert!(
+            nearest_edge_normal(&r, vec2(1200., 150.))
+                .unwrap()
+                .distance(vec2(0., -1.))
+                < 1e-9
+        );
+        let c = Shape::Circle {
+            center: vec2(0., 0.),
+            radius: 50.,
+        };
+        assert!(
+            nearest_edge_normal(&c, vec2(0., 200.))
+                .unwrap()
+                .distance(vec2(0., 1.))
+                < 1e-9
+        );
     }
 
     #[test]
@@ -340,7 +448,14 @@ mod tests {
 
     #[test]
     fn hull_of_a_square_cloud() {
-        let pts = vec![vec2(0., 0.), vec2(2., 0.), vec2(1., 1.), vec2(2., 2.), vec2(0., 2.), vec2(1., 0.)];
+        let pts = vec![
+            vec2(0., 0.),
+            vec2(2., 0.),
+            vec2(1., 1.),
+            vec2(2., 2.),
+            vec2(0., 2.),
+            vec2(1., 0.),
+        ];
         let hull = convex_hull(pts);
         assert_eq!(hull.len(), 4);
         assert!(signed_area(&hull) > 0.);
@@ -348,40 +463,88 @@ mod tests {
 
     fn square() -> Shape {
         // 400 × 200 rectangle from (0, 0) to (400, 200).
-        Shape::Rect { center: vec2(200., 100.), size: vec2(400., 200.), rotation: 0. }
+        Shape::Rect {
+            center: vec2(200., 100.),
+            size: vec2(400., 200.),
+            rotation: 0.,
+        }
     }
 
     #[test]
     fn rect_outline_is_inset_by_the_margin() {
-        let Some(Outline::Polygon(pts)) = outline(&square(), 50.) else { panic!() };
-        let xs = pts.iter().map(|p| p.x).fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
-        let ys = pts.iter().map(|p| p.y).fold((f64::MAX, f64::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
-        assert!((xs.0 - 50.).abs() < 1e-9 && (xs.1 - 350.).abs() < 1e-9, "{xs:?}");
-        assert!((ys.0 - 50.).abs() < 1e-9 && (ys.1 - 150.).abs() < 1e-9, "{ys:?}");
+        let Some(Outline::Polygon(pts)) = outline(&square(), 50.) else {
+            panic!()
+        };
+        let xs = pts
+            .iter()
+            .map(|p| p.x)
+            .fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        let ys = pts
+            .iter()
+            .map(|p| p.y)
+            .fold((f64::MAX, f64::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+        assert!(
+            (xs.0 - 50.).abs() < 1e-9 && (xs.1 - 350.).abs() < 1e-9,
+            "{xs:?}"
+        );
+        assert!(
+            (ys.0 - 50.).abs() < 1e-9 && (ys.1 - 150.).abs() < 1e-9,
+            "{ys:?}"
+        );
 
         // Negative margins grow the outline; a margin wider than the shape removes it.
-        let Some(Outline::Polygon(out)) = outline(&square(), -20.) else { panic!() };
+        let Some(Outline::Polygon(out)) = outline(&square(), -20.) else {
+            panic!()
+        };
         assert!(out.iter().any(|p| (p.x + 20.).abs() < 1e-9));
         assert_eq!(outline(&square(), 120.), None);
     }
 
     #[test]
     fn rotated_and_clockwise_polygons_inset_inwards() {
-        let rotated = Shape::Rect { center: vec2(0., 0.), size: vec2(200., 200.), rotation: 0.7 };
-        let Some(Outline::Polygon(pts)) = outline(&rotated, 50.) else { panic!() };
+        let rotated = Shape::Rect {
+            center: vec2(0., 0.),
+            size: vec2(200., 200.),
+            rotation: 0.7,
+        };
+        let Some(Outline::Polygon(pts)) = outline(&rotated, 50.) else {
+            panic!()
+        };
         for p in &pts {
             // Half-diagonal of the inset 100 × 100 square.
             assert!((p.length() - 50f64.hypot(50.)).abs() < 1e-6, "{p:?}");
         }
-        let cw = Shape::Polygon { points: vec![vec2(0., 0.), vec2(0., 100.), vec2(100., 100.), vec2(100., 0.)] };
-        let Some(Outline::Polygon(pts)) = outline(&cw, 10.) else { panic!() };
-        assert!(pts.iter().all(|p| p.x > 9. && p.x < 91. && p.y > 9. && p.y < 91.), "{pts:?}");
+        let cw = Shape::Polygon {
+            points: vec![
+                vec2(0., 0.),
+                vec2(0., 100.),
+                vec2(100., 100.),
+                vec2(100., 0.),
+            ],
+        };
+        let Some(Outline::Polygon(pts)) = outline(&cw, 10.) else {
+            panic!()
+        };
+        assert!(
+            pts.iter()
+                .all(|p| p.x > 9. && p.x < 91. && p.y > 9. && p.y < 91.),
+            "{pts:?}"
+        );
     }
 
     #[test]
     fn circle_outline() {
-        let c = Shape::Circle { center: vec2(10., 10.), radius: 100. };
-        assert_eq!(outline(&c, 30.), Some(Outline::Circle { center: vec2(10., 10.), radius: 70. }));
+        let c = Shape::Circle {
+            center: vec2(10., 10.),
+            radius: 100.,
+        };
+        assert_eq!(
+            outline(&c, 30.),
+            Some(Outline::Circle {
+                center: vec2(10., 10.),
+                radius: 70.
+            })
+        );
         assert_eq!(outline(&c, 100.), None);
     }
 
@@ -396,14 +559,20 @@ mod tests {
         let s = snap(vec2(120., 54.), &regions, 50., 10.).unwrap();
         assert_eq!(s.point, vec2(120., 50.));
         // Near the centre.
-        assert_eq!(snap(vec2(203., 98.), &regions, 50., 10.).unwrap().point, vec2(200., 100.));
+        assert_eq!(
+            snap(vec2(203., 98.), &regions, 50., 10.).unwrap().point,
+            vec2(200., 100.)
+        );
         // Too far from everything.
         assert_eq!(snap(vec2(120., 80.), &regions, 50., 10.), None);
     }
 
     #[test]
     fn snaps_onto_a_circle_outline() {
-        let c = Shape::Circle { center: vec2(0., 0.), radius: 100. };
+        let c = Shape::Circle {
+            center: vec2(0., 0.),
+            radius: 100.,
+        };
         let s = snap(vec2(0., 64.), &[(3, &c)], 40., 10.).unwrap();
         assert_eq!((s.point, s.region), (vec2(0., 60.), 3));
     }

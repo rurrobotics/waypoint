@@ -63,6 +63,7 @@ icons! {
     Pointer => "mouse-pointer-2",
     Bot => "bot",
     Map => "map",
+    Image => "image",
     Settings => "settings-2",
     Layers => "layers",
 }

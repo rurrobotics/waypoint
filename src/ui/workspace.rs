@@ -765,6 +765,14 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_region_snap(cx))),
             )
             .child(
+                icon_button("show-background", Icon::Image, "Show the table image", self.show_background, t).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.show_background = !this.show_background;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
                 icon_button(
                     "sweep",
                     if self.show_sweep { Icon::Eye } else { Icon::EyeOff },

@@ -187,6 +187,8 @@ pub struct Workspace {
     /// Quarter turns added to the snapped heading, so another side faces the
     /// region (Up/Down while snapped). Reset after each waypoint.
     snap_side: i32,
+    /// Draw the table image (view only, not saved).
+    show_background: bool,
 
     active_path: Option<usize>,
     selection: Selection,
@@ -256,6 +258,7 @@ impl Workspace {
             region_snap: false,
             region_snap_margin: 50.,
             snap_side: 0,
+            show_background: true,
             active_path: None,
             selection: Selection::None,
             drag: Drag::None,
@@ -870,8 +873,8 @@ impl Workspace {
         // SVGs are pre-rendered (see `ensure_svg_background`); other images
         // are loaded by gpui, from the app (shipped templates) or from disk.
         let svg = self.svg_background.as_ref();
-        let rendering_svg = svg.is_some_and(|b| b.image.is_none());
-        let background = self.doc.map.background.clone().filter(|_| view.zoom > 0.).and_then(|bg| match svg {
+        let rendering_svg = self.show_background && svg.is_some_and(|b| b.image.is_none());
+        let background = self.doc.map.background.clone().filter(|_| view.zoom > 0. && self.show_background).and_then(|bg| match svg {
             Some(b) => b.image.clone().map(ImageSource::from),
             None => Some(match self.doc.map.background_asset() {
                 Some(asset) => ImageSource::from(asset.to_string()),

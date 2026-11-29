@@ -155,6 +155,8 @@ template parses.
 
 ### Background images
 
+*Settings → Map → Show image* hides the table image while you work (not saved).
+
 SVG, PNG and JPG work. An SVG drawn in millimetres (`viewBox="0 0 3000 2000"`)
 lines up with the table exactly. SVGs are rendered in the background at 4096 px
 on the long side; text in them uses the app's fonts (Inter, JetBrains Mono),

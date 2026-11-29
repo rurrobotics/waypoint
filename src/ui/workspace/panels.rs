@@ -15,7 +15,7 @@ use crate::ui::canvas::{self, Selection};
 use crate::ui::dock::{PanelId, Side};
 use crate::ui::fields::Field;
 use crate::ui::widgets::{
-    button_icon, chip, icon, icon_button, label, primary_button, section, section_title, tooltip,
+    button_icon, chip, chip_icon, icon, icon_button, label, primary_button, section, section_title, tooltip,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -649,7 +649,21 @@ impl Workspace {
                             )))
                             .child(button_icon("bg-clear", None, "Clear", false, t).on_click(cx.listener(
                                 |this, _, _, cx| this.edit_doc(cx, |d| d.map.background = None),
-                            ))),
+                            )))
+                            .child(
+                                chip_icon(
+                                    "bg-show",
+                                    Some(if self.show_background { Icon::Eye } else { Icon::EyeOff }),
+                                    "Show image",
+                                    self.show_background,
+                                    t,
+                                )
+                                .tooltip(tooltip("Hide the table image to see regions and paths more clearly"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.show_background = !this.show_background;
+                                    cx.notify();
+                                })),
+                            ),
                     )
                     .child(section_title("Template", t))
                     .child(label(t, "Save this table, its obstacles, regions and the robot to start new projects from."))

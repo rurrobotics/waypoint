@@ -14,17 +14,23 @@ const MIN_SHARE: f32 = 0.12;
 pub enum PanelId {
     Selected,
     Outline,
-    Settings,
+    Robot,
+    /// Layouts from before the settings tabs became panels have "Settings".
+    #[serde(alias = "Settings")]
+    Map,
+    Project,
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 3] = [PanelId::Selected, PanelId::Outline, PanelId::Settings];
+    pub const ALL: [PanelId; 5] = [PanelId::Selected, PanelId::Outline, PanelId::Robot, PanelId::Map, PanelId::Project];
 
     pub fn title(self) -> &'static str {
         match self {
             PanelId::Selected => "Selected",
             PanelId::Outline => "Outline",
-            PanelId::Settings => "Settings",
+            PanelId::Robot => "Robot",
+            PanelId::Map => "Map",
+            PanelId::Project => "Project",
         }
     }
 }
@@ -69,13 +75,22 @@ impl Dock {
 pub struct Layout {
     pub left: Dock,
     pub right: Dock,
+    /// Panels folded down to their header.
+    #[serde(default)]
+    pub folded: Vec<PanelId>,
 }
 
 impl Default for Layout {
     fn default() -> Self {
         Self {
             left: Dock { panels: vec![PanelId::Selected, PanelId::Outline], shares: vec![0.45, 0.55], width: 280., collapsed: false },
-            right: Dock { panels: vec![PanelId::Settings], shares: vec![1.], width: 300., collapsed: false },
+            right: Dock {
+                panels: vec![PanelId::Robot, PanelId::Map, PanelId::Project],
+                shares: vec![0.25, 0.5, 0.25],
+                width: 300.,
+                collapsed: false,
+            },
+            folded: Vec::new(),
         }
     }
 }
@@ -99,6 +114,19 @@ impl Layout {
     pub fn is_open(&self, side: Side) -> bool {
         let dock = self.dock(side);
         !dock.collapsed && !dock.panels.is_empty()
+    }
+
+    pub fn is_folded(&self, panel: PanelId) -> bool {
+        self.folded.contains(&panel)
+    }
+
+    /// Folds a panel down to its header, or unfolds it.
+    pub fn toggle_folded(&mut self, panel: PanelId) {
+        if let Some(i) = self.folded.iter().position(|&p| p == panel) {
+            self.folded.remove(i);
+        } else {
+            self.folded.push(panel);
+        }
     }
 
     pub fn toggle_collapsed(&mut self, side: Side) {
@@ -176,6 +204,8 @@ impl Layout {
                 self.move_panel(p, Side::Right, None);
             }
         }
+        self.folded.sort_by_key(|p| *p as usize);
+        self.folded.dedup();
         self
     }
 
@@ -221,15 +251,15 @@ mod tests {
     #[test]
     fn move_between_docks_keeps_shares_normalized() {
         let mut l = Layout::default();
-        l.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Settings));
+        l.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Map));
         assert_eq!(l.left.panels, [PanelId::Selected]);
-        assert_eq!(l.right.panels, [PanelId::Outline, PanelId::Settings]);
+        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Outline, PanelId::Map, PanelId::Project]);
         assert!((sum(&l.left) - 1.).abs() < 1e-6 && (sum(&l.right) - 1.).abs() < 1e-6);
         assert_eq!(l.side_of(PanelId::Outline), Side::Right);
 
         l.move_panel(PanelId::Selected, Side::Right, None);
         assert!(l.left.panels.is_empty());
-        assert_eq!(l.right.panels.len(), 3);
+        assert_eq!(l.right.panels.len(), 5);
     }
 
     #[test]
@@ -244,7 +274,7 @@ mod tests {
         let mut l = Layout::default();
         l.toggle_collapsed(Side::Right);
         assert!(!l.is_open(Side::Right));
-        assert_eq!(l.right.panels, [PanelId::Settings]);
+        assert_eq!(l.right.panels, [PanelId::Robot, PanelId::Map, PanelId::Project]);
         l.move_panel(PanelId::Outline, Side::Right, None);
         assert!(l.is_open(Side::Right));
         // Older layout files have no `collapsed` field.
@@ -267,12 +297,34 @@ mod tests {
         let broken = Layout {
             left: Dock { panels: vec![PanelId::Outline, PanelId::Outline], shares: vec![1.], width: 9999., collapsed: false },
             right: Dock { panels: vec![], shares: vec![], width: 300., collapsed: false },
+            folded: vec![PanelId::Map, PanelId::Map],
         }
         .sanitize();
         assert_eq!(broken.left.panels, [PanelId::Outline]);
         assert_eq!(broken.left.width, MAX_WIDTH);
         let mut all: Vec<_> = broken.left.panels.iter().chain(&broken.right.panels).collect();
         all.sort_by_key(|p| p.title());
-        assert_eq!(all.len(), 3);
+        assert_eq!(all.len(), 5);
+        assert_eq!(broken.folded, [PanelId::Map]);
+    }
+
+    #[test]
+    fn folding_toggles() {
+        let mut l = Layout::default();
+        l.toggle_folded(PanelId::Robot);
+        assert!(l.is_folded(PanelId::Robot) && !l.is_folded(PanelId::Map));
+        l.toggle_folded(PanelId::Robot);
+        assert!(!l.is_folded(PanelId::Robot));
+    }
+
+    #[test]
+    fn old_settings_panel_becomes_map_and_the_rest_are_added() {
+        let old = r#"{
+            "left": {"panels":["Selected","Outline"],"shares":[0.5,0.5],"width":280.0},
+            "right": {"panels":["Settings"],"shares":[1.0],"width":300.0}
+        }"#;
+        let l = serde_json::from_str::<Layout>(old).unwrap().sanitize();
+        assert_eq!(l.right.panels, [PanelId::Map, PanelId::Robot, PanelId::Project]);
+        assert!(l.folded.is_empty());
     }
 }

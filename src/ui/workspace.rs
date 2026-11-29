@@ -207,7 +207,6 @@ pub struct Workspace {
     canvas_focus: FocusHandle,
     field_focus: FocusHandle,
     edit: Option<Edit>,
-    settings_tab: panels::SettingsTab,
     layout: Layout,
     svg_background: Option<SvgBackground>,
     /// The New ▾ template menu is open.
@@ -274,7 +273,6 @@ impl Workspace {
             canvas_focus,
             field_focus,
             edit: None,
-            settings_tab: Default::default(),
             layout: Layout::load(),
             svg_background: None,
             new_menu: false,
@@ -745,7 +743,7 @@ impl Workspace {
                 icon_button(
                     "region-snap",
                     Icon::SquareDashed,
-                    "Snap the robot to regions (gap in Settings → Map)",
+                    "Snap the robot to regions (gap in the Map panel)",
                     self.region_snap,
                     t,
                 )

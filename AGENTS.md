@@ -48,7 +48,7 @@ build.rs           embeds every file in assets/templates/ (generates TEMPLATE_FI
     workspace/
       mouse.rs     canvas input: selection, pending actions, drags, previews
       inspector.rs field values (number/set_number), per-selection sections
-      panels.rs    Selected / Outline / Settings panels, docks, template menu
+      panels.rs    Selected / Outline / Robot / Map / Project panels, docks, template menu
       files.rs     open/save/export/templates (async file dialogs)
       tests.rs     headless gpui interaction tests
 ```

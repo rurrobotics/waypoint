@@ -232,7 +232,7 @@ fn docks_resize_and_panels_move(cx: &mut TestAppContext) {
     let canvas_before = ws.read_with(cx, |w, _| w.canvas_bounds.get().unwrap().size.width);
     ws.update(cx, |w, cx| {
         w.move_panel(PanelId::Selected, Side::Right, None, cx);
-        w.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Settings), cx);
+        w.move_panel(PanelId::Outline, Side::Right, Some(PanelId::Map), cx);
     });
     for _ in 0..2 {
         cx.update(|window, _| window.refresh());
@@ -240,7 +240,10 @@ fn docks_resize_and_panels_move(cx: &mut TestAppContext) {
     }
     ws.read_with(cx, |w, _| {
         assert!(w.layout.left.panels.is_empty());
-        assert_eq!(w.layout.right.panels, [PanelId::Outline, PanelId::Settings, PanelId::Selected]);
+        assert_eq!(
+            w.layout.right.panels,
+            [PanelId::Robot, PanelId::Outline, PanelId::Map, PanelId::Project, PanelId::Selected]
+        );
         assert!(w.canvas_bounds.get().unwrap().size.width > canvas_before);
     });
 }
@@ -789,4 +792,20 @@ fn snapped_robot_centres_on_the_edge_only_when_aimed_at(cx: &mut TestAppContext)
     cx.simulate_keystrokes("enter");
     let end = ws.read_with(cx, |w, _| w.doc.paths[1].end_pose());
     assert!((end.x - 830.).abs() < 0.01 && (end.y - y).abs() < 0.05, "{end:?}");
+}
+
+#[gpui::test]
+fn panels_fold_to_their_header(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Map, cx));
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    ws.read_with(cx, |w, _| {
+        assert!(w.layout.is_folded(PanelId::Map));
+        assert_eq!(w.layout.right.panels.len(), 3, "folding keeps the panel in its dock");
+    });
+    ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Map, cx));
+    ws.read_with(cx, |w, _| assert!(!w.layout.is_folded(PanelId::Map)));
 }

@@ -18,14 +18,6 @@ use crate::ui::widgets::{
     button_icon, chip, chip_icon, icon, icon_button, label, primary_button, section, section_title, tooltip,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SettingsTab {
-    #[default]
-    Robot,
-    Map,
-    Project,
-}
-
 /// Outline groups that can be collapsed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Group {
@@ -244,21 +236,40 @@ impl Workspace {
             .bg(t.bg)
             .drag_over::<DraggedPanel>(move |s, _, _, _| s.bg(alpha(accent, 0.06)))
             .on_drop(on_drop);
+        // Open panels share the height by their saved proportions; folded
+        // ones are just a header.
+        let open_total: f32 = dock
+            .panels
+            .iter()
+            .zip(&dock.shares)
+            .filter(|(p, _)| !self.layout.is_folded(**p))
+            .map(|(_, s)| s)
+            .sum();
         for (k, (&panel, &share)) in dock.panels.iter().zip(&dock.shares).enumerate() {
-            if k > 0 {
+            let folded = self.layout.is_folded(panel);
+            if k > 0 && !folded && !self.layout.is_folded(dock.panels[k - 1]) {
                 col = col.child(self.split_handle(side, k - 1, t, cx));
             }
-            col = col.child(self.render_panel(panel, side, share, t, cx));
+            let share = (!folded).then(|| share / open_total.max(1e-6));
+            // A folded panel is framed top and bottom; skip the top line when the
+            // panel above is folded too, so the two don't make a double line.
+            let top_border = folded && (k == 0 || !self.layout.is_folded(dock.panels[k - 1]));
+            col = col.child(self.render_panel(panel, side, share, top_border, t, cx));
         }
         Some(col)
     }
 
-    fn render_panel(&self, id: PanelId, side: Side, share: f32, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let (i, body) = match id {
-            PanelId::Selected => (Icon::Pointer, self.render_selected(t, cx)),
-            PanelId::Outline => (Icon::Layers, self.render_outline(t, cx)),
-            PanelId::Settings => (Icon::Settings, self.render_settings(t, cx)),
+    /// A panel: header (fold chevron, drag grip, title, move button) and,
+    /// unless folded (`share` is `None`), its body taking `share` of the dock.
+    fn render_panel(&self, id: PanelId, side: Side, share: Option<f32>, top_border: bool, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let i = match id {
+            PanelId::Selected => Icon::Pointer,
+            PanelId::Outline => Icon::Layers,
+            PanelId::Robot => Icon::Bot,
+            PanelId::Map => Icon::Map,
+            PanelId::Project => Icon::Settings,
         };
+        let folded = share.is_none();
         let accent = t.accent;
         let other = side.other();
         let header = div()
@@ -271,6 +282,7 @@ impl Workspace {
             .pl_2()
             .pr_1()
             .border_b_1()
+            .when(top_border, |d| d.border_t_1())
             .border_color(t.border)
             .cursor(CursorStyle::OpenHand)
             .on_drag(DraggedPanel(id), |p, _, _, cx| cx.new(|_| DragPreview(p.0.title().into())))
@@ -279,6 +291,16 @@ impl Workspace {
                 cx.stop_propagation();
                 this.move_panel(p.0, side, Some(id), cx);
             }))
+            .child(
+                icon_button(
+                    ("panel-fold", id as usize),
+                    if folded { Icon::ChevronRight } else { Icon::ChevronDown },
+                    if folded { "Expand" } else { "Collapse" },
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_panel_folded(id, cx))),
+            )
             .child(icon(Icon::Grip, 14., t.muted))
             .child(icon(i, 14., t.muted))
             .child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(id.title()))
@@ -292,6 +314,16 @@ impl Workspace {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.move_panel(id, other, None, cx))),
             );
+        let Some(share) = share else {
+            return div().flex().flex_col().flex_none().child(header);
+        };
+        let body = match id {
+            PanelId::Selected => self.render_selected(t, cx),
+            PanelId::Outline => self.render_outline(t, cx),
+            PanelId::Robot => self.render_robot(t, cx),
+            PanelId::Map => self.render_map(t, cx),
+            PanelId::Project => self.render_project(t, cx),
+        };
         div()
             .flex()
             .flex_col()
@@ -309,6 +341,12 @@ impl Workspace {
                     .pb_3()
                     .child(body),
             )
+    }
+
+    pub(super) fn toggle_panel_folded(&mut self, panel: PanelId, cx: &mut Context<Self>) {
+        self.layout.toggle_folded(panel);
+        self.layout.save();
+        cx.notify();
     }
 
     /// Drag handle between two stacked panels.
@@ -564,149 +602,116 @@ impl Workspace {
         })
     }
 
-    pub(super) fn render_settings(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let tab = self.settings_tab;
-        let mut tabs = div().flex().gap_1().py_2();
-        for (id, i, name, which) in [
-            ("tab-robot", Icon::Bot, "Robot", SettingsTab::Robot),
-            ("tab-map", Icon::Map, "Map", SettingsTab::Map),
-            ("tab-project", Icon::Settings, "Project", SettingsTab::Project),
-        ] {
-            let active = tab == which;
-            let t2 = *t;
-            tabs = tabs.child(
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .gap_1()
-                    .h(px(28.))
-                    .rounded(RADIUS)
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(t2.elevated).font_weight(FontWeight::MEDIUM))
-                    .when(!active, move |d| d.text_color(t2.muted).hover(move |s| s.text_color(t2.fg)))
-                    .child(icon(i, 14., if active { t.fg } else { t.muted }))
-                    .child(name)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings_tab = which;
-                        cx.notify();
-                    })),
-            );
-        }
+    pub(super) fn render_robot(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        section(t)
+            .child(self.fields(
+                &[Field::RobotLength, Field::RobotWidth, Field::RobotOffsetX, Field::RobotOffsetY, Field::RobotMargin],
+                t,
+                cx,
+            ))
+            .child(label(t, "The offset moves the body relative to the rotation centre (x forward, y left)."))
+    }
 
-        let body = match tab {
-            SettingsTab::Robot => section(t)
-                .child(self.fields(
-                    &[Field::RobotLength, Field::RobotWidth, Field::RobotOffsetX, Field::RobotOffsetY, Field::RobotMargin],
-                    t,
-                    cx,
-                ))
-                .child(label(t, "The offset moves the body relative to the rotation centre (x forward, y left).")),
-            SettingsTab::Map => {
-                let origin = self.doc.map.origin;
-                let background = self
-                    .doc
-                    .map
-                    .background
-                    .as_ref()
-                    .and_then(|p| p.file_name())
-                    .map_or("None".to_string(), |n| n.to_string_lossy().into_owned());
-                section(t)
-                    .child(self.fields(&[Field::MapName, Field::MapYear, Field::MapWidth, Field::MapHeight], t, cx))
-                    .child(label(t, "Origin"))
+    pub(super) fn render_map(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let origin = self.doc.map.origin;
+        let background = self
+            .doc
+            .map
+            .background
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or("None".to_string(), |n| n.to_string_lossy().into_owned());
+        section(t)
+            .child(self.fields(&[Field::MapName, Field::MapYear, Field::MapWidth, Field::MapHeight], t, cx))
+            .child(label(t, "Origin"))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(chip("origin-bl", "Bottom-left", origin == Origin::BottomLeft, t).on_click(cx.listener(
+                        |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::BottomLeft),
+                    )))
+                    .child(chip("origin-tl", "Top-left", origin == Origin::TopLeft, t).on_click(cx.listener(
+                        |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::TopLeft),
+                    ))),
+            )
+            .child(section_title("Region snap", t))
+            .child(
+                chip("region-snap-toggle", "Snap to regions", self.region_snap, t).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.region_snap = !this.region_snap;
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(self.fields(&[Field::RegionSnapMargin], t, cx))
+            .child(label(
+                t,
+                "Waypoints snap so the robot touches a region with whichever side faces it, this far from the edge (negative: overlapping). Measurements snap to region edges, corners and centres.",
+            ))
+            .child(Self::info(t, "Background", background))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(button_icon("bg-set", None, "Set image", false, t).on_click(cx.listener(
+                        |this, _, w, cx| this.pick_background(w, cx),
+                    )))
+                    .child(button_icon("bg-clear", None, "Clear", false, t).on_click(cx.listener(
+                        |this, _, _, cx| this.edit_doc(cx, |d| d.map.background = None),
+                    )))
                     .child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .child(chip("origin-bl", "Bottom-left", origin == Origin::BottomLeft, t).on_click(cx.listener(
-                                |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::BottomLeft),
-                            )))
-                            .child(chip("origin-tl", "Top-left", origin == Origin::TopLeft, t).on_click(cx.listener(
-                                |this, _, _, cx| this.edit_doc(cx, |d| d.map.origin = Origin::TopLeft),
-                            ))),
-                    )
-                    .child(section_title("Region snap", t))
-                    .child(
-                        chip("region-snap-toggle", "Snap to regions", self.region_snap, t).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.region_snap = !this.region_snap;
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(self.fields(&[Field::RegionSnapMargin], t, cx))
-                    .child(label(
-                        t,
-                        "Waypoints snap so the robot touches a region with whichever side faces it, this far from the edge (negative: overlapping). Measurements snap to region edges, corners and centres.",
+                        chip_icon(
+                            "bg-show",
+                            Some(if self.show_background { Icon::Eye } else { Icon::EyeOff }),
+                            "Show image",
+                            self.show_background,
+                            t,
+                        )
+                        .tooltip(tooltip("Hide the table image to see regions and paths more clearly"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.show_background = !this.show_background;
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .child(section_title("Template", t))
+            .child(label(t, "Save this table, its obstacles, regions and the robot to start new projects from."))
+            .child(
+                button_icon("save-template", Some(Icon::Save), "Save as template", false, t)
+                    .on_click(cx.listener(|this, _, _, cx| this.save_template(cx))),
+            )
+    }
+
+    pub(super) fn render_project(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let file = self
+            .project_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or("Not saved yet".to_string(), |n| n.to_string_lossy().into_owned());
+        section(t)
+            .child(Self::info(t, "File", file))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(button_icon("project-open", Some(Icon::FolderOpen), "Open", false, t).on_click(
+                        cx.listener(|this, _, w, cx| this.open_project(&OpenProject, w, cx)),
                     ))
-                    .child(Self::info(t, "Background", background))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1()
-                            .child(button_icon("bg-set", None, "Set image", false, t).on_click(cx.listener(
-                                |this, _, w, cx| this.pick_background(w, cx),
-                            )))
-                            .child(button_icon("bg-clear", None, "Clear", false, t).on_click(cx.listener(
-                                |this, _, _, cx| this.edit_doc(cx, |d| d.map.background = None),
-                            )))
-                            .child(
-                                chip_icon(
-                                    "bg-show",
-                                    Some(if self.show_background { Icon::Eye } else { Icon::EyeOff }),
-                                    "Show image",
-                                    self.show_background,
-                                    t,
-                                )
-                                .tooltip(tooltip("Hide the table image to see regions and paths more clearly"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_background = !this.show_background;
-                                    cx.notify();
-                                })),
-                            ),
-                    )
-                    .child(section_title("Template", t))
-                    .child(label(t, "Save this table, its obstacles, regions and the robot to start new projects from."))
-                    .child(
-                        button_icon("save-template", Some(Icon::Save), "Save as template", false, t)
-                            .on_click(cx.listener(|this, _, _, cx| this.save_template(cx))),
-                    )
-            }
-            SettingsTab::Project => {
-                let file = self
-                    .project_path
-                    .as_ref()
-                    .and_then(|p| p.file_name())
-                    .map_or("Not saved yet".to_string(), |n| n.to_string_lossy().into_owned());
-                section(t)
-                    .child(Self::info(t, "File", file))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1()
-                            .child(button_icon("project-open", Some(Icon::FolderOpen), "Open", false, t).on_click(
-                                cx.listener(|this, _, w, cx| this.open_project(&OpenProject, w, cx)),
-                            ))
-                            .child(button_icon("project-save", Some(Icon::Save), "Save", false, t).on_click(
-                                cx.listener(|this, _, w, cx| this.save_project(&SaveProject, w, cx)),
-                            ))
-                            .child(button_icon("project-save-as", None, "Save as…", false, t).on_click(cx.listener(
-                                |this, _, w, cx| this.save_project_as(&SaveProjectAs, w, cx),
-                            ))),
-                    )
-                    .child(section_title("Export", t))
-                    .child(label(t, "JSON with the start pose and every segment's parameters, as edited here."))
-                    .child(
-                        primary_button("project-export", Some(Icon::Download), "Export JSON", t)
-                            .on_click(cx.listener(|this, _, w, cx| this.export_json(&ExportJson, w, cx))),
-                    )
-            }
-        };
-        div().flex().flex_col().child(tabs).child(body)
+                    .child(button_icon("project-save", Some(Icon::Save), "Save", false, t).on_click(
+                        cx.listener(|this, _, w, cx| this.save_project(&SaveProject, w, cx)),
+                    ))
+                    .child(button_icon("project-save-as", None, "Save as…", false, t).on_click(cx.listener(
+                        |this, _, w, cx| this.save_project_as(&SaveProjectAs, w, cx),
+                    ))),
+            )
+            .child(section_title("Export", t))
+            .child(label(t, "JSON with the start pose and every segment's parameters, as edited here."))
+            .child(
+                primary_button("project-export", Some(Icon::Download), "Export JSON", t)
+                    .on_click(cx.listener(|this, _, w, cx| this.export_json(&ExportJson, w, cx))),
+            )
     }
 }

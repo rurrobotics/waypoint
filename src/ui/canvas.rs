@@ -394,6 +394,31 @@ impl Painter<'_> {
         line.paint(pt(origin), px((size_px * 1.25) as f32), self.window, self.cx).ok();
     }
 
+    /// A robot footprint (screen corners in `Robot::corners` order, so
+    /// corners 1–2 are the front) with its front made obvious: a heavier
+    /// front edge and an arrowhead pointing forward.
+    fn robot_body(&mut self, body: &[Vec2], color: gpui::Rgba) {
+        if body.len() != 4 {
+            return;
+        }
+        self.fill(body, alpha(color, 0.15));
+        self.stroke_closed(body, 2., color);
+        let center = body.iter().fold(Vec2::ZERO, |a, &c| a + c) * 0.25;
+        let front_mid = body[1].lerp(body[2], 0.5);
+        let forward = front_mid - center;
+        let reach = forward.length();
+        if reach < 1e-6 {
+            return;
+        }
+        self.stroke(&[body[1], body[2]], 4.5, color);
+        let dir = forward * (1. / reach);
+        let side = body[2].distance(body[1]);
+        let tip = front_mid - dir * 3.;
+        let base = front_mid - dir * (reach * 0.45).min(22.);
+        let half = dir.perp() * (side * 0.22).min(10.);
+        self.fill(&[tip, base + half, base - half], color);
+    }
+
     fn shape_points(&self, shape: &Shape) -> Vec<Vec2> {
         match shape {
             Shape::Circle { center, radius } => circle_points(*center, *radius, 48),
@@ -613,9 +638,7 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                 && let Some(pose) = poses.get(index)
             {
                 let body: Vec<Vec2> = frame.doc.robot.corners(*pose).iter().map(|&c| x.to_screen(c)).collect();
-                p.stroke_closed(&body, 2.5, t.accent);
-                let front = x.to_screen(pose.to_world(vec2(frame.doc.robot.length / 2. + frame.doc.robot.offset.x, 0.)));
-                p.stroke(&[x.to_screen(pose.pos()), front], 2.5, t.accent);
+                p.robot_body(&body, t.accent);
             }
 
             // Handles.
@@ -680,8 +703,7 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             }
             if let Some(body) = &hint.footprint {
                 let body: Vec<Vec2> = body.iter().map(|&q| x.to_screen(q)).collect();
-                p.fill(&body, alpha(t.accent, 0.18));
-                p.stroke_closed(&body, 2., t.accent);
+                p.robot_body(&body, t.accent);
             }
             // Centred on an edge: a diamond on its midpoint.
             if let Some(mid) = hint.edge_mid {

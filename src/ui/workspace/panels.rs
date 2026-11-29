@@ -254,14 +254,17 @@ impl Workspace {
             // A folded panel is framed top and bottom; skip the top line when the
             // panel above is folded too, so the two don't make a double line.
             let top_border = folded && (k == 0 || !self.layout.is_folded(dock.panels[k - 1]));
-            col = col.child(self.render_panel(panel, side, share, top_border, t, cx));
+            // A folded panel at the very bottom of a full dock sits on the status
+            // bar's own line, so it drops its bottom border.
+            let bottom_border = !(folded && k + 1 == dock.panels.len() && open_total > 0.);
+            col = col.child(self.render_panel(panel, side, share, (top_border, bottom_border), t, cx));
         }
         Some(col)
     }
 
     /// A panel: header (fold chevron, drag grip, title, move button) and,
     /// unless folded (`share` is `None`), its body taking `share` of the dock.
-    fn render_panel(&self, id: PanelId, side: Side, share: Option<f32>, top_border: bool, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn render_panel(&self, id: PanelId, side: Side, share: Option<f32>, (top_border, bottom_border): (bool, bool), t: &Theme, cx: &mut Context<Self>) -> Div {
         let i = match id {
             PanelId::Selected => Icon::Pointer,
             PanelId::Outline => Icon::Layers,
@@ -281,7 +284,7 @@ impl Workspace {
             .h(px(32.))
             .pl_2()
             .pr_1()
-            .border_b_1()
+            .when(bottom_border, |d| d.border_b_1())
             .when(top_border, |d| d.border_t_1())
             .border_color(t.border)
             .cursor(CursorStyle::OpenHand)
@@ -349,27 +352,31 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Drag handle between two stacked panels.
+    /// Drag handle between two stacked panels: a 1px divider whose grab area
+    /// is a strip overlapping the bottom of the panel above (it can't extend
+    /// downwards, the next panel's header is painted over it).
     fn split_handle(&self, side: Side, index: usize, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let accent = t.accent;
-        div()
-            .id(("split", side as usize * 16 + index))
-            .flex_none()
-            .h(px(5.))
-            .w_full()
-            .border_t_1()
-            .border_color(t.border)
-            .cursor(CursorStyle::ResizeUpDown)
-            .hover(move |s| s.bg(alpha(accent, 0.4)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let shares = &this.layout.dock(side).shares;
-                    let start = (shares[index], shares[index + 1]);
-                    this.drag = Drag::DockSplit { side, index, start_y: canvas::to_vec(e.position).y, start };
-                }),
-            )
+        div().id(("split-line", side as usize * 16 + index)).relative().flex_none().h(px(1.)).w_full().bg(t.border).child(
+            div()
+                .id(("split", side as usize * 16 + index))
+                .absolute()
+                .top(px(-4.))
+                .left_0()
+                .w_full()
+                .h(px(5.))
+                .cursor(CursorStyle::ResizeUpDown)
+                .hover(move |s| s.bg(alpha(accent, 0.4)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let shares = &this.layout.dock(side).shares;
+                        let start = (shares[index], shares[index + 1]);
+                        this.drag = Drag::DockSplit { side, index, start_y: canvas::to_vec(e.position).y, start };
+                    }),
+                ),
+        )
     }
 
     /// Drag handle between a dock and the canvas.

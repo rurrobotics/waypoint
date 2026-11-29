@@ -885,3 +885,37 @@ fn hermite_end_strength_and_rotation_are_separate_handles(cx: &mut TestAppContex
     assert!((t1_2 - t1_1).abs() < 1e-9);
     assert!(crate::geom::vec::wrap_angle(theta2 - theta0 - std::f64::consts::FRAC_PI_2).abs() < 1e-4, "{theta2}");
 }
+
+#[gpui::test]
+fn start_and_turn_rotation_knobs_work_like_the_hermite_one(cx: &mut TestAppContext) {
+    use crate::ui::canvas::Handle;
+    use std::f64::consts::FRAC_PI_2;
+    let (ws, cx) = setup(cx);
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 500., 1000.);
+    click(&ws, cx, 1500., 1000.);
+    set_seg_tool(&ws, cx, SegTool::TurnInPlace);
+    click(&ws, cx, 1500., 1500.); // turn to face +y
+    cx.simulate_keystrokes("enter");
+
+    // Each knob sits to the left of its heading; dragging it a quarter turn
+    // further turns the heading a quarter turn.
+    let quarter = |ws: &Entity<Workspace>, cx: &mut VisualTestContext, h: Handle, (cx0, cy0): (f64, f64), theta: f64| {
+        let (kx, ky) = handle_at(ws, cx, 0, h);
+        let r = ((kx - cx0).powi(2) + (ky - cy0).powi(2)).sqrt();
+        let knob = theta + FRAC_PI_2;
+        assert!((kx - cx0 - r * knob.cos()).abs() < 1. && (ky - cy0 - r * knob.sin()).abs() < 1., "{h:?} beside heading");
+        drag(ws, cx, (kx, ky), (cx0 + r * (knob + FRAC_PI_2).cos(), cy0 + r * (knob + FRAC_PI_2).sin()));
+    };
+
+    quarter(&ws, cx, Handle::StartHeading, (500., 1000.), 0.);
+    ws.read_with(cx, |w, _| assert!((w.doc.paths[0].start.theta - FRAC_PI_2).abs() < 1e-4));
+
+    let turn_end = ws.read_with(cx, |w, _| w.doc.paths[0].poses()[2].theta);
+    let turn_pos = ws.read_with(cx, |w, _| w.doc.paths[0].poses()[2].pos());
+    quarter(&ws, cx, Handle::TurnKnob(1), (turn_pos.x, turn_pos.y), turn_end);
+    ws.read_with(cx, |w, _| {
+        let theta = w.doc.paths[0].poses()[2].theta;
+        assert!(crate::geom::vec::wrap_angle(theta - turn_end - FRAC_PI_2).abs() < 1e-4, "{turn_end} -> {theta}");
+    });
+}

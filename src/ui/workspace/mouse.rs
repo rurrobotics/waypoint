@@ -3,7 +3,7 @@ use std::f64::consts::{PI, TAU};
 use gpui::{Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, Window, px};
 
 use super::{Drag, FinishShape, Layer, Pending, SegTool, ShapeTool, Workspace};
-use crate::geom::path::{Arc, body_heading, travel_heading};
+use crate::geom::path::{Arc, travel_heading};
 use crate::geom::shape::is_convex;
 use crate::geom::snap::{self, Snap};
 use crate::geom::{Path, Pose, Segment, SegmentKind, Shape, Vec2, vec2};
@@ -679,16 +679,20 @@ impl Workspace {
         }
         let path = &mut self.doc.paths[ai];
         let poses = path.poses();
-        let heading = |a: f64| if m.shift { snap_angle(a) } else { a };
+        // Body heading from a rotation knob dragged to `world` around `at`.
+        let heading = |at: Vec2| {
+            let a = (world - at).angle() - canvas::HEADING_KNOB_ANGLE;
+            if m.shift { snap_angle(a) } else { a }
+        };
         match h {
             Handle::Pose(_) => {}
             Handle::StartHeading => {
-                path.start.theta = heading((world - path.start.pos()).angle());
+                path.start.theta = heading(path.start.pos());
             }
             Handle::TurnKnob(s) => {
                 let from = poses[s];
                 if let SegmentKind::Turn { angle, auto, .. } = &mut path.segments[s].kind {
-                    let target = heading((world - from.pos()).angle());
+                    let target = heading(from.pos());
                     *angle = crate::geom::vec::wrap_angle(target - from.theta);
                     *auto = false;
                 }
@@ -736,10 +740,8 @@ impl Workspace {
                 }
             }
             Handle::EndHeading(s) => {
-                let reverse = path.segments[s].reverse;
                 if let SegmentKind::Hermite { to, .. } = &mut path.segments[s].kind {
-                    let travel = heading((world - to.pos()).angle() - canvas::END_HEADING_OFFSET);
-                    to.theta = body_heading(travel, reverse);
+                    to.theta = heading(to.pos());
                 }
             }
         }

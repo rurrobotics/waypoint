@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::geom::collision::Report;
-use crate::geom::path::{Arc, Hermite, travel_heading};
+use crate::geom::path::{Arc, Hermite};
 use crate::geom::{Path, Sample, SegmentKind, Shape, Vec2, vec2};
 use crate::model::{Doc, Origin, RegionColor};
 use crate::theme::{FONT_MONO, Theme, alpha};
@@ -18,11 +18,11 @@ use gpui::rgb;
 
 /// Handle hit radius (px).
 pub const HIT_RADIUS: f64 = 9.;
+/// Distance (px) of a waypoint's rotation knob from the waypoint.
 const HEADING_KNOB: f64 = 52.;
-const TURN_KNOB: f64 = 38.;
-/// Direction of a Hermite end's rotation knob from its travel heading: to the
-/// left, clear of the tangent knobs and turn knobs along the path.
-pub const END_HEADING_OFFSET: f64 = PI / 2.;
+/// Direction of a waypoint's rotation knob from its body heading: to the left,
+/// clear of the tangent knobs along the path.
+pub const HEADING_KNOB_ANGLE: f64 = PI / 2.;
 
 /// Pan/zoom state. `pan` is the screen offset of the table's top-left corner
 /// from the canvas origin; `zoom` is pixels per millimetre.
@@ -98,8 +98,9 @@ fn pt(v: Vec2) -> Point<Pixels> {
 pub enum Handle {
     /// Waypoint position: 0 is the start, `i + 1` the end of segment `i`.
     Pose(usize),
+    /// Rotation knob of the start pose.
     StartHeading,
-    /// Angle of turn in place `seg`.
+    /// Rotation knob at the end of turn in place `seg`: drags its angle.
     TurnKnob(usize),
     /// End of an arc turn: drags its angle.
     ArcEnd(usize),
@@ -121,7 +122,9 @@ pub fn handles(path: &Path, x: &Xform) -> Vec<(Handle, Vec2, Option<Vec2>)> {
     let mut points = Vec::new();
 
     let start = x.to_screen(path.start.pos());
-    knobs.push((Handle::StartHeading, start + x.dir(path.start.theta) * HEADING_KNOB, Some(start)));
+    // Every rotation knob sits the same way beside its waypoint.
+    let rotate_knob = |at: Vec2, theta: f64| at + x.dir(theta + HEADING_KNOB_ANGLE) * HEADING_KNOB;
+    knobs.push((Handle::StartHeading, rotate_knob(start, path.start.theta), Some(start)));
     points.push((Handle::Pose(0), start, None));
 
     for (i, seg) in path.segments.iter().enumerate() {
@@ -129,7 +132,7 @@ pub fn handles(path: &Path, x: &Xform) -> Vec<(Handle, Vec2, Option<Vec2>)> {
         let end = x.to_screen(to.pos());
         match seg.kind {
             SegmentKind::Turn { .. } if seg.is_in_place() => {
-                knobs.push((Handle::TurnKnob(i), end + x.dir(to.theta) * TURN_KNOB, Some(end)));
+                knobs.push((Handle::TurnKnob(i), rotate_knob(end, to.theta), Some(end)));
             }
             SegmentKind::Turn { angle, radius, .. } => {
                 let arc = Arc::new(from, angle, radius, seg.reverse);
@@ -141,8 +144,7 @@ pub fn handles(path: &Path, x: &Xform) -> Vec<(Handle, Vec2, Option<Vec2>)> {
                 let (c0, c1) = h.bezier_controls();
                 knobs.push((Handle::Tangent0(i), x.to_screen(c0), Some(x.to_screen(h.p0))));
                 knobs.push((Handle::Tangent1(i), x.to_screen(c1), Some(end)));
-                let knob = end + x.dir(travel_heading(target.theta, seg.reverse) + END_HEADING_OFFSET) * HEADING_KNOB;
-                knobs.push((Handle::EndHeading(i), knob, Some(end)));
+                knobs.push((Handle::EndHeading(i), rotate_knob(end, target.theta), Some(end)));
                 points.push((Handle::Pose(i + 1), end, None));
             }
             SegmentKind::Straight { .. } => points.push((Handle::Pose(i + 1), end, None)),
@@ -672,7 +674,7 @@ pub fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
                         p.text(&num, at + vec2(14., -12.), 10., t.fg, mono(FontWeight::BOLD), false);
                     }
                     // A ring for rotating, as on obstacles and regions.
-                    Handle::EndHeading(_) => {
+                    Handle::StartHeading | Handle::TurnKnob(_) | Handle::EndHeading(_) => {
                         let ring = circle_points(at, 6., 24);
                         p.fill(&ring, t.bg);
                         p.stroke_closed(&ring, 2., t.accent);

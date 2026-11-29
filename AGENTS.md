@@ -24,6 +24,7 @@ src/
   assets.rs        embedded icons (Icon enum) + shipped templates, served by the AssetSource
 build.rs           embeds every file in assets/templates/ (generates TEMPLATE_FILES)
   titlebar.rs      window frame: the toolbar doubles as the title bar; CSD controls/resize
+  mac.rs           macOS fix: forwards right/middle-button drags to gpui's view
   geom/            pure geometry, no gpui
     vec.rs         Vec2 (serialised as [x, y]), Pose, wrap_angle
     path.rs        Path, Segment(Kind): Straight | Turn | Hermite; sampling; auto turns
@@ -148,6 +149,11 @@ change the initial value in `Workspace::new`, take the screenshot, and revert.
 - **libc pin.** `Cargo.toml` pins `libc < 0.2.190` because gpui's
   `xattr 0.2.3` uses `libc::ENOATTR`, which newer libc removed on Linux. Drop it
   when gpui is updated.
+- **Right/middle drags on macOS.** gpui 0.2.2's `GPUIView` only registers
+  `mouseDragged:`, so right/middle drags (panning) never produce mouse moves.
+  `mac::forward_other_button_drags` adds `rightMouseDragged:` and
+  `otherMouseDragged:` with the same handler at start-up. Headless tests don't
+  go through the platform layer, so they can't catch this.
 - **Window decorations.** `main.rs` requests `WindowDecorations::Client`, so the
   toolbar is always the title bar on Linux (`titlebar.rs`). Don't drop it:
   gpui defaults to server-side decorations, and on GNOME Wayland (no

@@ -24,3 +24,7 @@ libc = ">=0.2, <0.2.190"
 
 [dev-dependencies]
 gpui = { version = "0.2.2", features = ["test-support"] }
+
+# Patches gpui's macOS view class (see src/mac.rs); same version gpui uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc = "0.2.7"

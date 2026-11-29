@@ -821,3 +821,23 @@ fn the_region_snap_button_cycles_through_gaps_then_off(cx: &mut TestAppContext) 
     }
     assert_eq!(seen, [Some(0.), Some(10.), Some(25.), Some(50.), Some(100.), None]);
 }
+
+#[gpui::test]
+fn right_and_middle_drag_pan_the_view(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    for button in [MouseButton::Right, MouseButton::Middle] {
+        let before = ws.read_with(cx, |w, _| w.view.pan);
+        let a = at(&ws, cx, 1500., 1000.);
+        let b = point(a.x + px(80.), a.y + px(40.));
+        cx.simulate_mouse_move(a, None, Modifiers::none());
+        cx.simulate_mouse_down(a, button, Modifiers::none());
+        for i in 1..=4 {
+            let t = i as f32 / 4.;
+            cx.simulate_mouse_move(point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t), button, Modifiers::none());
+        }
+        cx.simulate_mouse_up(b, button, Modifiers::none());
+        cx.run_until_parked();
+        let after = ws.read_with(cx, |w, _| w.view.pan);
+        assert!((after - before - vec2(80., 40.)).length() < 1e-3, "{button:?}: {before:?} -> {after:?}");
+    }
+}

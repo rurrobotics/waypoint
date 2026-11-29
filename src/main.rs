@@ -4,6 +4,8 @@
 mod assets;
 mod export;
 mod geom;
+#[cfg(target_os = "macos")]
+mod mac;
 mod model;
 mod theme;
 mod titlebar;
@@ -21,6 +23,8 @@ use theme::Theme;
 use ui::workspace::{self, Workspace};
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    mac::forward_other_button_drags();
     without_system_fonts(Application::new).with_assets(assets::Assets).run(|cx: &mut App| {
         cx.text_system()
             .add_fonts(theme::FONTS.iter().map(|f| Cow::Borrowed(*f)).collect())

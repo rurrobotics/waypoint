@@ -6211,6 +6211,7 @@ dependencies = [
  "gpui",
  "image",
  "libc",
+ "objc",
  "resvg",
  "serde",
  "serde_json",

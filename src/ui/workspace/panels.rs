@@ -539,9 +539,8 @@ impl Workspace {
                     .child(name),
             )
             .child(div().font_family(FONT_MONO).text_size(px(10.)).text_color(t.muted).child(detail))
-            .children(magnet)
-            .children(eye)
-            .child(
+            // The row's icon buttons sit close together.
+            .child(div().flex().flex_none().items_center().gap(px(2.)).children(magnet).children(eye).child(
                 div()
                     .id(trash_id)
                     .flex()
@@ -558,7 +557,7 @@ impl Workspace {
                         this.delete(selected, cx);
                     }))
                     .child(icon(Icon::Trash, 13., t.danger)),
-            )
+            ))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Selection::Path(p) | Selection::Waypoint { path: p, .. } = selected {
                     this.active_path = Some(p);

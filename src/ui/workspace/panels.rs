@@ -10,7 +10,7 @@ use super::{Drag, ExportJson, OpenProject, SaveProject, SaveProjectAs, Workspace
 use crate::assets::Icon;
 use crate::geom::{SegmentKind, Shape};
 use crate::model::{Origin, template};
-use crate::theme::{FONT_MONO, RADIUS, Theme, alpha};
+use crate::theme::{FONT_MONO, FONT_SANS, RADIUS, Theme, alpha};
 use crate::ui::canvas::{self, Selection};
 use crate::ui::dock::{PanelId, Side};
 use crate::ui::fields::Field;
@@ -44,7 +44,11 @@ pub struct DragPreview(SharedString);
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Theme::get(cx);
+        // A drag preview is its own view: it doesn't inherit the workspace
+        // font, and with system fonts hidden gpui would panic resolving
+        // `.SystemUIFont` for the label.
         div()
+            .font_family(FONT_SANS)
             .flex()
             .items_center()
             .gap_1()

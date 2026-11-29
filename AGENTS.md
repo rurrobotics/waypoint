@@ -91,8 +91,8 @@ drags. Keep it that way; don't reintroduce tool modes.
   stripped from the export). Hidden items are skipped when painting and
   hit-testing on the canvas, but still count in the collision analysis.
 - Obstacles and regions have a `snap` flag (default on, saved only when off):
-  region snap only uses visible items with it on (`Workspace::snap_targets`,
-  regions first, then obstacles).
+  region snap uses every item with it on, hidden or not
+  (`Workspace::snap_targets`, regions first, then obstacles).
 - UI style: neutral zinc palette with a single blue accent (`theme.rs`), 1px
   borders, `RADIUS` corners, sentence case, Lucide icons with tooltips on
   icon-only buttons. Use `Theme` tokens, never hard-coded colours (region

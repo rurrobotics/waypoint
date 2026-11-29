@@ -919,3 +919,31 @@ fn start_and_turn_rotation_knobs_work_like_the_hermite_one(cx: &mut TestAppConte
         assert!(crate::geom::vec::wrap_angle(theta - turn_end - FRAC_PI_2).abs() < 1e-4, "{turn_end} -> {theta}");
     });
 }
+
+#[gpui::test]
+fn hidden_regions_still_snap(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+    ws.update(cx, |w, cx| w.toggle_hidden(Selection::Region(0), cx));
+    assert!(ws.read_with(cx, |w, _| w.doc.map.regions[0].hidden));
+
+    // As in `waypoints_snap_the_robot_flush_against_regions`.
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 480.);
+    click(&ws, cx, 822., 480.);
+    cx.simulate_keystrokes("enter");
+    let end = end_pose(&ws, cx);
+    assert!((end.x - 830.).abs() < 0.01 && (end.y - 480.).abs() < 0.01, "{end:?}");
+
+    // Turning snapping off for it still stops it.
+    ws.update(cx, |w, cx| {
+        w.doc.map.regions[0].snap = false;
+        w.refresh(cx);
+    });
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 480.);
+    click(&ws, cx, 822., 480.);
+    cx.simulate_keystrokes("enter");
+    let end = ws.read_with(cx, |w, _| w.doc.paths[1].end_pose());
+    assert!((end.x - 820.).abs() < 0.01, "grid snap only: {end:?}");
+}

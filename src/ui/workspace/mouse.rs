@@ -44,12 +44,13 @@ impl Workspace {
         vec2((p.x / self.snap).round() * self.snap, (p.y / self.snap).round() * self.snap)
     }
 
-    /// Regions and obstacles that can be snapped to (visible, snapping on),
-    /// numbered regions first, then obstacles (see [`Self::snap_target`]).
+    /// Regions and obstacles that can be snapped to (snapping on, hidden or
+    /// not: hiding only declutters the table), numbered regions first, then
+    /// obstacles (see [`Self::snap_target`]).
     fn snap_targets(&self) -> Vec<(usize, &Shape)> {
         let map = &self.doc.map;
-        let regions = map.regions.iter().map(|r| (r.hidden || !r.snap, &r.shape));
-        let obstacles = map.obstacles.iter().map(|o| (o.hidden || !o.snap, &o.shape));
+        let regions = map.regions.iter().map(|r| (!r.snap, &r.shape));
+        let obstacles = map.obstacles.iter().map(|o| (!o.snap, &o.shape));
         regions.chain(obstacles).enumerate().filter(|(_, (off, _))| !off).map(|(i, (_, s))| (i, s)).collect()
     }
 

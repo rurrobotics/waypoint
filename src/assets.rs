@@ -45,6 +45,7 @@ icons! {
     Eye => "eye",
     EyeOff => "eye-off",
     Magnet => "magnet",
+    MagnetOff => "magnet-off",
     Reverse => "arrow-left-right",
     RotateCw => "rotate-cw",
     Spline => "spline",

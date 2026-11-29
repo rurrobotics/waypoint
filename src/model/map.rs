@@ -38,6 +38,9 @@ pub struct Obstacle {
     /// Not drawn or clickable on the table; still saved, exported and checked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Waypoints may snap the robot against it (region snap); saved only when off.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub snap: bool,
     #[serde(flatten)]
     pub shape: Shape,
 }
@@ -50,8 +53,19 @@ pub struct Region {
     /// Not drawn or clickable on the table; still saved, exported and checked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Waypoints may snap the robot against it (region snap); saved only when off.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub snap: bool,
     #[serde(flatten)]
     pub shape: Shape,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 /// Region colours come from the brand palette.
@@ -112,17 +126,19 @@ mod tests {
             name: "Ramp".into(),
             shape: Shape::Rect { center: vec2(1500., 1800.), size: vec2(1200., 400.), rotation: 0. },
             hidden: false,
+            snap: true,
         });
         map.regions.push(Region {
             name: "Start".into(),
             color: RegionColor::Blue,
             shape: Shape::Circle { center: vec2(200., 200.), radius: 150. },
             hidden: true,
+            snap: false,
         });
         let json = serde_json::to_string(&map).unwrap();
-        // `hidden` is only written when set.
+        // `hidden` is only written when set, `snap` only when off.
         assert!(json.contains(r#"{"name":"Ramp","type":"rect","center":[1500.0,1800.0]"#), "{json}");
-        assert!(json.contains(r#"{"name":"Start","color":"blue","hidden":true,"type":"circle""#), "{json}");
+        assert!(json.contains(r#"{"name":"Start","color":"blue","hidden":true,"snap":false,"type":"circle""#), "{json}");
         assert_eq!(serde_json::from_str::<Map>(&json).unwrap(), map);
     }
 
@@ -137,5 +153,6 @@ mod tests {
         .unwrap();
         assert_eq!(map.origin, Origin::TopLeft);
         assert_eq!(map.obstacles.len(), 1);
+        assert!(map.obstacles[0].snap, "snapping defaults to on");
     }
 }

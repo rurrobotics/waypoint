@@ -38,14 +38,22 @@ impl Workspace {
         vec2((p.x / self.snap).round() * self.snap, (p.y / self.snap).round() * self.snap)
     }
 
-    /// Visible regions that can be snapped to, with their index in the map.
+    /// Regions and obstacles that can be snapped to (visible, snapping on),
+    /// numbered regions first, then obstacles (see [`Self::snap_target`]).
     fn snap_targets(&self) -> Vec<(usize, &Shape)> {
-        self.doc.map.regions.iter().enumerate().filter(|(_, r)| !r.hidden).map(|(i, r)| (i, &r.shape)).collect()
+        let map = &self.doc.map;
+        let regions = map.regions.iter().map(|r| (r.hidden || !r.snap, &r.shape));
+        let obstacles = map.obstacles.iter().map(|o| (o.hidden || !o.snap, &o.shape));
+        regions.chain(obstacles).enumerate().filter(|(_, (off, _))| !off).map(|(i, (_, s))| (i, s)).collect()
     }
 
-    /// The shape of region `i`.
+    /// The shape of snap target `i` (numbered as in [`Self::snap_targets`]).
     pub(super) fn snap_target(&self, i: usize) -> Option<&Shape> {
-        self.doc.map.regions.get(i).map(|r| &r.shape)
+        let map = &self.doc.map;
+        match map.regions.get(i) {
+            Some(r) => Some(&r.shape),
+            None => map.obstacles.get(i - map.regions.len()).map(|o| &o.shape),
+        }
     }
 
     fn region_snap_active(&self, m: &Modifiers) -> bool {
@@ -369,11 +377,11 @@ impl Workspace {
         let map = &mut self.doc.map;
         if region {
             let n = map.regions.len() + 1;
-            map.regions.push(Region { name: format!("Region {n}"), color, shape, hidden: false });
+            map.regions.push(Region { name: format!("Region {n}"), color, shape, hidden: false, snap: true });
             self.selection = Selection::Region(map.regions.len() - 1);
         } else {
             let n = map.obstacles.len() + 1;
-            map.obstacles.push(Obstacle { name: format!("Obstacle {n}"), shape, hidden: false });
+            map.obstacles.push(Obstacle { name: format!("Obstacle {n}"), shape, hidden: false, snap: true });
             self.selection = Selection::Obstacle(map.obstacles.len() - 1);
         }
         self.history.push(before);

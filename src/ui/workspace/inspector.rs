@@ -567,6 +567,14 @@ impl Workspace {
         if let Shape::Polygon { points } = shape {
             s = s.child(Self::info(t, "Vertices", points.len().to_string()));
         }
+        if let Some(on) = self.snaps_to(self.selection) {
+            let what = self.selection;
+            s = s.child(
+                chip_icon("shape-snap", Some(if on { Icon::Magnet } else { Icon::MagnetOff }), "Snap robot to it", on, t)
+                    .tooltip(crate::ui::widgets::tooltip("Waypoints snap the robot against it when region snap is on"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_snap(what, cx))),
+            );
+        }
         Some(s.child(
             button_icon("delete-shape", Some(Icon::Trash), "Delete", true, t)
                 .on_click(cx.listener(|this, _, w, cx| this.delete_selection(&super::DeleteSelection, w, cx))),

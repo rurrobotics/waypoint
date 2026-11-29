@@ -572,6 +572,30 @@ impl Workspace {
         }
     }
 
+    /// Whether waypoints may snap against an obstacle or region (`None` for others).
+    pub(super) fn snaps_to(&self, what: Selection) -> Option<bool> {
+        match what {
+            Selection::Obstacle(i) => self.doc.map.obstacles.get(i).map(|o| o.snap),
+            Selection::Region(i) => self.doc.map.regions.get(i).map(|r| r.snap),
+            _ => None,
+        }
+    }
+
+    /// Turns snapping to one obstacle or region on or off, as one undo step.
+    pub(super) fn toggle_snap(&mut self, what: Selection, cx: &mut Context<Self>) {
+        self.edit_doc(cx, |d| {
+            let flag = match what {
+                Selection::Obstacle(i) => d.map.obstacles.get_mut(i).map(|o| &mut o.snap),
+                Selection::Region(i) => d.map.regions.get_mut(i).map(|r| &mut r.snap),
+                _ => None,
+            };
+            if let Some(f) = flag {
+                *f = !*f;
+            }
+        });
+        cx.notify();
+    }
+
     /// Hides or shows one path, obstacle or region as one undo step.
     pub(super) fn toggle_hidden(&mut self, what: Selection, cx: &mut Context<Self>) {
         self.edit_doc(cx, |d| {

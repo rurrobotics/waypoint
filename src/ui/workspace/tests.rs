@@ -375,7 +375,7 @@ fn shape_handle_at(ws: &Entity<Workspace>, cx: &mut VisualTestContext, h: crate:
 
 fn set_obstacle(ws: &Entity<Workspace>, cx: &mut VisualTestContext, shape: Shape) {
     ws.update(cx, |w, cx| {
-        w.doc.map.obstacles = vec![crate::model::Obstacle { name: "Box".into(), shape, hidden: false }];
+        w.doc.map.obstacles = vec![crate::model::Obstacle { name: "Box".into(), shape, hidden: false, snap: true }];
         w.selection = Selection::Obstacle(0);
         w.refresh(cx);
     });
@@ -490,6 +490,7 @@ fn hidden_shapes_cannot_be_clicked_and_groups_toggle_together(cx: &mut TestAppCo
                 color: crate::model::RegionColor::Blue,
                 shape: Shape::Circle { center: vec2(x, 1000.), radius: 200. },
                 hidden: false,
+                snap: true,
             });
         }
         w.changed(cx);
@@ -551,6 +552,7 @@ fn region_snap_setup(ws: &Entity<Workspace>, cx: &mut VisualTestContext, gap: f6
             name: "Stock".into(),
             color: crate::model::RegionColor::Blue,
             hidden: false,
+            snap: true,
             shape: Shape::Rect { center: vec2(1200., 500.), size: vec2(400., 400.), rotation: 0. },
         }];
         w.region_snap = true;
@@ -705,4 +707,32 @@ fn snapping_lies_flat_against_a_diagonal_edge(cx: &mut TestAppContext) {
     assert!((rem - 45.).abs() < 1e-6, "heading {}", end.theta.to_degrees());
     let last = ws.read_with(cx, |w, _| w.doc.paths[0].segments.len());
     assert!((gap_at(&ws, cx, last) - 20.).abs() < 0.01, "{}", gap_at(&ws, cx, last));
+}
+
+#[gpui::test]
+fn per_item_snap_toggles_and_obstacles(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+    // Snapping off for the region: the waypoint stays on the grid.
+    ws.update(cx, |w, cx| w.toggle_snap(Selection::Region(0), cx));
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 480.);
+    click(&ws, cx, 822., 480.);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(end_pose(&ws, cx).pos(), vec2(820., 480.));
+
+    // The same shape as an obstacle snaps (obstacles take part too).
+    ws.update(cx, |w, cx| {
+        let shape = w.doc.map.regions[0].shape.clone();
+        w.doc.map.regions.clear();
+        w.doc.map.obstacles = vec![crate::model::Obstacle { name: "Box".into(), hidden: false, snap: true, shape }];
+        w.doc.paths.clear();
+        w.active_path = None;
+        w.refresh(cx);
+    });
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 480.);
+    click(&ws, cx, 822., 480.);
+    cx.simulate_keystrokes("enter");
+    assert!((end_pose(&ws, cx).x - 830.).abs() < 0.01, "{:?}", end_pose(&ws, cx));
 }

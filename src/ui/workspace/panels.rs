@@ -104,6 +104,25 @@ fn eye_toggle(id: SharedString, hidden: bool, group: &'static str, tip: &str, t:
         .child(icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 13., t.muted))
 }
 
+/// Magnet toggle for obstacle and region rows: shown while hovering `group`
+/// when snapping is on, always (struck through) when it's off.
+fn snap_toggle(id: SharedString, on: bool, group: &'static str, t: &Theme) -> Stateful<Div> {
+    let t = *t;
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(22.))
+        .rounded(RADIUS)
+        .when(on, |d| d.opacity(0.).group_hover(group, |s| s.opacity(1.)))
+        .hover(move |s| s.bg(t.elevated))
+        .tooltip(tooltip(if on { "Snapping on — click to turn off" } else { "Snapping off — click to turn on" }))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon(if on { Icon::Magnet } else { Icon::MagnetOff }, 13., t.muted))
+}
+
 /// What an outline row shows and selects.
 struct Row {
     id: SharedString,
@@ -348,6 +367,14 @@ impl Workspace {
         let eye_id = SharedString::from(format!("{id}-visibility"));
         let hidden = self.is_hidden(selected);
         // Waypoints follow their path's visibility; only top-level rows toggle it.
+        let magnet = self.snaps_to(selected).map(|on| {
+            snap_toggle(SharedString::from(format!("{id}-snap")), on, "outline-row", &t).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_snap(selected, cx);
+                },
+            ))
+        });
         let eye = (depth == 0).then(|| {
             eye_toggle(eye_id, hidden, "outline-row", if hidden { "Show" } else { "Hide" }, &t).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -380,6 +407,7 @@ impl Workspace {
                     .child(name),
             )
             .child(div().font_family(FONT_MONO).text_size(px(10.)).text_color(t.muted).child(detail))
+            .children(magnet)
             .children(eye)
             .child(
                 div()

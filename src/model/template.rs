@@ -99,6 +99,10 @@ mod tests {
         assert!(t.file.is_none());
         assert!(t.doc.paths.is_empty());
         assert!(t.doc.map.width > 0. && t.doc.map.height > 0.);
+        // The big team areas don't take part in region snap.
+        let no_snap: Vec<&str> =
+            t.doc.map.regions.iter().filter(|r| !r.snap).map(|r| r.name.as_str()).collect();
+        assert_eq!(no_snap, ["Yellow throne room", "Yellow courtyard", "Blue throne room", "Blue courtyard"]);
         // Every shipped JSON file must parse.
         let json = TEMPLATE_FILES.iter().filter(|(p, _)| p.ends_with(".json")).count();
         assert_eq!(shipped().len(), json);
@@ -128,6 +132,7 @@ mod tests {
             name: "Ramp".into(),
             shape: Shape::Rect { center: vec2(1500., 1850.), size: vec2(1200., 300.), rotation: 0. },
             hidden: false,
+            snap: true,
         });
         doc.robot.width = 280.;
         doc.paths.push(Path::new("Not part of a template", Pose::default()));

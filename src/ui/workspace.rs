@@ -125,6 +125,8 @@ pub enum SegTool {
 }
 
 const SNAP_STEPS: [f64; 6] = [0., 1., 5., 10., 50., 100.];
+/// Gaps the region snap button cycles through (after "off"), in mm.
+const REGION_GAPS: [f64; 5] = [0., 10., 25., 50., 100.];
 
 enum Drag {
     None,
@@ -610,6 +612,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Region snap button: off, then each of `REGION_GAPS`, then off again.
+    pub(super) fn cycle_region_snap(&mut self, cx: &mut Context<Self>) {
+        let next = if self.region_snap {
+            REGION_GAPS.iter().position(|&g| g == self.region_snap_margin).map_or(Some(0), |i| (i + 1 < REGION_GAPS.len()).then_some(i + 1))
+        } else {
+            Some(0)
+        };
+        match next {
+            Some(i) => (self.region_snap, self.region_snap_margin) = (true, REGION_GAPS[i]),
+            None => self.region_snap = false,
+        }
+        cx.notify();
+    }
+
     /// Hides or shows one path, obstacle or region as one undo step.
     pub(super) fn toggle_hidden(&mut self, what: Selection, cx: &mut Context<Self>) {
         self.edit_doc(cx, |d| {
@@ -677,6 +693,7 @@ impl Workspace {
 
     fn render_toolbar(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sep = || div().w(px(1.)).h(px(18.)).mx_1().flex_none().bg(t.border);
+        let region_label = if self.region_snap { format!("{} mm", canvas::format_mm(self.region_snap_margin)) } else { "Off".to_string() };
         let snap_label = if self.snap == 0. { "Off".to_string() } else { format!("{} mm", canvas::format_mm(self.snap)) };
 
         // "Obstacle □ ○ ⬠": one icon per shape, each starting a one-shot draw.
@@ -735,7 +752,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.start(Pending::Measure, cx))),
             )
             .child(div().flex_1())
-            .child(chip_icon("snap", Some(Icon::Magnet), &snap_label, self.snap > 0., t).tooltip(tooltip("Grid snap")).on_click(
+            .child(chip_icon("snap", Some(Icon::SquareDashed), &snap_label, self.snap > 0., t).tooltip(tooltip("Grid snap")).on_click(
                 cx.listener(|this, _, _, cx| {
                     let i = SNAP_STEPS.iter().position(|&s| s == this.snap).unwrap_or(0);
                     this.snap = SNAP_STEPS[(i + 1) % SNAP_STEPS.len()];
@@ -743,17 +760,9 @@ impl Workspace {
                 }),
             ))
             .child(
-                icon_button(
-                    "region-snap",
-                    Icon::SquareDashed,
-                    "Snap the robot to regions (gap in the Environment panel)",
-                    self.region_snap,
-                    t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.region_snap = !this.region_snap;
-                    cx.notify();
-                })),
+                chip_icon("region-snap", Some(Icon::Magnet), &region_label, self.region_snap, t)
+                    .tooltip(tooltip("Snap the robot to regions, this far from their edge"))
+                    .on_click(cx.listener(|this, _, _, cx| this.cycle_region_snap(cx))),
             )
             .child(
                 icon_button(

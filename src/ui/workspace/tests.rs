@@ -2,7 +2,7 @@
 
 use gpui::{Entity, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext, point, px};
 
-use super::{Pending, SegTool, Workspace};
+use super::{Pending, REGION_GAPS, SegTool, Workspace};
 use crate::geom::{SegmentKind, Shape, vec2};
 use crate::theme::Theme;
 use crate::ui::canvas::Selection;
@@ -808,4 +808,16 @@ fn panels_fold_to_their_header(cx: &mut TestAppContext) {
     });
     ws.update(cx, |w, cx| w.toggle_panel_folded(PanelId::Environment, cx));
     ws.read_with(cx, |w, _| assert!(!w.layout.is_folded(PanelId::Environment)));
+}
+
+#[gpui::test]
+fn the_region_snap_button_cycles_through_gaps_then_off(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    ws.read_with(cx, |w, _| assert!(!w.region_snap));
+    let mut seen = Vec::new();
+    for _ in 0..REGION_GAPS.len() + 1 {
+        ws.update(cx, |w, cx| w.cycle_region_snap(cx));
+        seen.push(ws.read_with(cx, |w, _| w.region_snap.then_some(w.region_snap_margin)));
+    }
+    assert_eq!(seen, [Some(0.), Some(10.), Some(25.), Some(50.), Some(100.), None]);
 }

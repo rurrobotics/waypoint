@@ -86,7 +86,9 @@ impl Workspace {
         let capture = ROBOT_CAPTURE_PX / self.view.zoom;
         let gap = self.region_snap_margin;
         let body = |theta: f64| self.doc.robot.corners(Pose { x: 0., y: 0., theta }).to_vec();
-        let flush_at = |shape: &Shape, p: Vec2| Some(snap::flush_heading(snap::nearest_edge_normal(shape, p)?, heading_at(p)));
+        let side = self.snap_side as f64 * std::f64::consts::FRAC_PI_2;
+        let flush_at =
+            |shape: &Shape, p: Vec2| Some(snap::flush_heading(snap::nearest_edge_normal(shape, p)?, heading_at(p)) + side);
 
         // The closest region whose flush pose is within reach.
         let (region, shape, mut point) = self
@@ -114,6 +116,23 @@ impl Workspace {
             }
         }
         Some(Flush { point, heading, region })
+    }
+
+    /// Up/Down while snapped: turn the next (or previous) side to the region.
+    /// A dragged waypoint follows at once; a new one shows in the preview.
+    pub(super) fn turn_snap_side(&mut self, step: i32, cx: &mut Context<Self>) {
+        if self.snap_hint().is_none_or(|h| h.footprint.is_none()) {
+            return;
+        }
+        self.snap_side = (self.snap_side + step).rem_euclid(4);
+        if let (Drag::Handle { path, handle, inserted }, Some(hover)) = (&self.drag, self.hover) {
+            let (path, handle, inserted) = (*path, *handle, *inserted);
+            let m = self.modifiers;
+            let inserted = self.drag_handle(path, handle, hover, &m, inserted);
+            self.drag = Drag::Handle { path, handle, inserted };
+            self.refresh(cx);
+        }
+        cx.notify();
     }
 
     /// Adds the turn in place that brings the end of `path` to `heading`.
@@ -329,6 +348,7 @@ impl Workspace {
             self.history.push(before);
             self.dirty = true;
         }
+        self.snap_side = 0;
     }
 
     fn polygon_click(&mut self, p: Vec2, mouse: Vec2, clicks: usize, x: &Xform) {
@@ -531,6 +551,7 @@ impl Workspace {
                 }
             }
             Drag::Handle { .. } | Drag::Object { .. } | Drag::ShapeHandle { .. } | Drag::Scrub { .. } => {
+                self.snap_side = 0;
                 self.end_drag_edit();
             }
             Drag::DockWidth { .. } | Drag::DockSplit { .. } => self.layout.save(),

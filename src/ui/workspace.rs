@@ -52,6 +52,8 @@ actions!(
         NewObstacle,
         NewRegion,
         StartMeasure,
+        NextSnapSide,
+        PrevSnapSide,
         ToggleLeftDock,
         ToggleRightDock,
         Quit,
@@ -77,6 +79,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("o", NewObstacle, canvas),
         KeyBinding::new("r", NewRegion, canvas),
         KeyBinding::new("m", StartMeasure, canvas),
+        KeyBinding::new("up", NextSnapSide, canvas),
+        KeyBinding::new("down", PrevSnapSide, canvas),
         KeyBinding::new("f", FitView, canvas),
         KeyBinding::new("delete", DeleteSelection, canvas),
         KeyBinding::new("backspace", DeleteSelection, canvas),
@@ -180,6 +184,9 @@ pub struct Workspace {
     /// `region_snap_margin` (mm; negative is outside the region).
     region_snap: bool,
     region_snap_margin: f64,
+    /// Quarter turns added to the snapped heading, so another side faces the
+    /// region (Up/Down while snapped). Reset after each waypoint.
+    snap_side: i32,
 
     active_path: Option<usize>,
     selection: Selection,
@@ -248,6 +255,7 @@ impl Workspace {
             show_sweep: true,
             region_snap: false,
             region_snap_margin: 50.,
+            snap_side: 0,
             active_path: None,
             selection: Selection::None,
             drag: Drag::None,
@@ -471,6 +479,7 @@ impl Workspace {
 
     /// Starts a one-shot action; starting the armed one again cancels it.
     fn start(&mut self, pending: Pending, cx: &mut Context<Self>) {
+        self.snap_side = 0;
         self.polygon.clear();
         self.measure = None;
         self.drag = Drag::None;
@@ -626,6 +635,7 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.snap_side = 0;
         if self.pending.is_some() || !self.polygon.is_empty() || self.measure.is_some() || !matches!(self.drag, Drag::None) {
             self.pending = None;
             self.polygon.clear();
@@ -941,7 +951,9 @@ impl Workspace {
 
     fn render_status(&mut self, t: &Theme) -> impl IntoElement + use<> {
         let hover = self.hover.map(|p| format!("X {:>6}  Y {:>6}", canvas::format_mm(p.x), canvas::format_mm(p.y)));
+        let snapped = self.snap_hint().is_some_and(|h| h.footprint.is_some());
         let hint = match self.pending {
+            _ if snapped => "Snapped to a region · ↑/↓ turns another side to it · Alt skips snapping",
             None => "Drag handles or shapes · wheel zooms · right-drag pans",
             Some(Pending::DrawPath) if self.active_path.is_none() => "Click to place the start of the path",
             Some(Pending::DrawPath) => "Click to add waypoints · Shift snaps 15° · Enter or double-click finishes",
@@ -1086,6 +1098,8 @@ impl Render for Workspace {
                 this.start(Pending::Shape { layer: Layer::Region, kind: ShapeTool::Rect }, cx)
             }))
             .on_action(cx.listener(|this, _: &StartMeasure, _, cx| this.start(Pending::Measure, cx)))
+            .on_action(cx.listener(|this, _: &NextSnapSide, _, cx| this.turn_snap_side(1, cx)))
+            .on_action(cx.listener(|this, _: &PrevSnapSide, _, cx| this.turn_snap_side(-1, cx)))
             .on_action(|_: &Quit, _, cx| cx.quit())
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))

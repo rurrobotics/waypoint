@@ -736,3 +736,32 @@ fn per_item_snap_toggles_and_obstacles(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     assert!((end_pose(&ws, cx).x - 830.).abs() < 0.01, "{:?}", end_pose(&ws, cx));
 }
+
+#[gpui::test]
+fn up_turns_another_side_to_the_region(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    region_snap_setup(&ws, cx, 20.);
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 480.);
+    // Hovering next to the left edge snaps the front against it…
+    let p = at(&ws, cx, 840., 480.);
+    cx.simulate_mouse_move(p, None, Modifiers::none());
+    // …and Up turns it a quarter: at 90° the robot faces +y, so its right
+    // side is against the edge instead.
+    cx.simulate_keystrokes("up");
+    assert_eq!(ws.read_with(cx, |w, _| w.snap_side), 1);
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+
+    let end = end_pose(&ws, cx);
+    // Side (half the 250 width) 20 mm from the edge: x = 1000 - 20 - 125.
+    assert!((end.x - 855.).abs() < 0.01 && (end.theta.to_degrees() - 90.).abs() < 1e-6, "{end:?}");
+    assert_eq!(ws.read_with(cx, |w, _| w.snap_side), 0, "reset after the waypoint");
+
+    // Away from regions, Up does nothing.
+    let far = at(&ws, cx, 2500., 1800.);
+    cx.simulate_mouse_move(far, None, Modifiers::none());
+    cx.simulate_keystrokes("up");
+    assert_eq!(ws.read_with(cx, |w, _| w.snap_side), 0);
+}

@@ -1245,3 +1245,78 @@ fn hidden_regions_still_snap(cx: &mut TestAppContext) {
     let end = ws.read_with(cx, |w, _| w.doc.paths[1].end_pose());
     assert!((end.x - 820.).abs() < 0.01, "grid snap only: {end:?}");
 }
+
+#[gpui::test]
+fn capek_export_shows_code_to_copy(cx: &mut TestAppContext) {
+    let (ws, cx) = setup(cx);
+    cx.simulate_keystrokes("p");
+    click(&ws, cx, 300., 300.);
+    click(&ws, cx, 800., 300.);
+    cx.simulate_keystrokes("enter");
+    ws.update(cx, |w, _| {
+        w.export_format = crate::export::EXPORTERS
+            .iter()
+            .position(|e| e.name() == "Capek")
+            .unwrap();
+    });
+
+    cx.simulate_keystrokes("secondary-e");
+    let code = ws.read_with(cx, |w, _| w.export_code.as_ref().map(|d| d.code.clone()));
+    let code = code.expect("the export dialog is open");
+    assert!(code.contains("r.drive.follow"), "{code}");
+    let clipboard = |cx: &mut VisualTestContext| cx.read_from_clipboard().and_then(|c| c.text());
+
+    // Nothing selected: copy takes everything.
+    cx.simulate_keystrokes("secondary-c");
+    assert_eq!(clipboard(cx).as_deref(), Some(code.as_ref()));
+
+    // A selection (made backwards) copies just that.
+    ws.update(cx, |w, _| {
+        let d = w.export_code.as_mut().unwrap();
+        (d.anchor, d.head) = (7, 2);
+    });
+    cx.simulate_keystrokes("secondary-c");
+    assert_eq!(clipboard(cx).as_deref(), Some(&code[2..7]));
+
+    // Dragging across the text selects from where it was pressed.
+    let b = cx
+        .debug_bounds("export-code-text")
+        .expect("dialog text drawn");
+    let from = point(b.origin.x + px(14.), b.origin.y + px(14.));
+    cx.simulate_mouse_move(from, None, Modifiers::none());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(60.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(
+        from + point(px(60.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    let selected = ws.read_with(cx, |w, _| w.export_code.as_ref().unwrap().selection());
+    assert!(selected.start < 3 && selected.len() > 3, "{selected:?}");
+
+    // The Copy button still copies everything.
+    ws.update(cx, |w, cx| w.copy_export_code(true, cx));
+    assert_eq!(clipboard(cx).as_deref(), Some(code.as_ref()));
+
+    cx.simulate_keystrokes("secondary-a");
+    let selected = ws.read_with(cx, |w, _| w.export_code.as_ref().unwrap().selection());
+    assert_eq!(selected, 0..code.len());
+
+    cx.simulate_keystrokes("escape");
+    assert!(ws.read_with(cx, |w, _| w.export_code.is_none()));
+
+    // Undo behind the dialog closes it (its code would be stale) and gives
+    // the keys back to the canvas.
+    cx.simulate_keystrokes("secondary-e");
+    cx.simulate_keystrokes("secondary-z");
+    assert!(ws.read_with(cx, |w, _| w.export_code.is_none()));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("p");
+    assert!(ws.read_with(cx, |w, _| w.pending.is_some()));
+}

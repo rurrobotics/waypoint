@@ -2,16 +2,22 @@
 //! and the general settings (robot, environment, project) in tabs.
 
 use gpui::{
-    Context, CursorStyle, Div, EntityId, FontWeight, MouseButton, MouseDownEvent, SharedString,
-    Stateful, Window, anchored, auto, canvas, deferred, div, point, prelude::*, px,
+    Context, CursorStyle, Div, EntityId, FontWeight, HighlightStyle, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, SharedString, Stateful, StyledText, TextLayout, Window,
+    anchored, auto, canvas, deferred, div, point, prelude::*, px, relative,
 };
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
-use super::{Drag, ExportJson, OpenProject, SaveProject, SaveProjectAs, Workspace};
+use super::{
+    Cancel, CopyCode, Drag, Export, OpenProject, SaveProject, SaveProjectAs, SelectAllCode,
+    Workspace,
+};
 use crate::assets::Icon;
+use crate::export::EXPORTERS;
 use crate::geom::{SegmentKind, Shape};
 use crate::model::{Origin, template};
 use crate::theme::{FONT_MONO, FONT_SANS, RADIUS, Theme, alpha};
@@ -201,7 +207,213 @@ struct Row {
     depth: usize,
 }
 
+/// The export dialog: code to copy, with a text selection.
+pub(super) struct CodeDialog {
+    pub name: &'static str,
+    pub code: SharedString,
+    /// Byte offsets where the selection started and where it ends now.
+    pub anchor: usize,
+    pub head: usize,
+    pub selecting: bool,
+}
+
+impl CodeDialog {
+    pub fn selection(&self) -> Range<usize> {
+        self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+
+    fn index_at(&self, layout: &TextLayout, position: Point<Pixels>) -> usize {
+        let i = layout.index_for_position(position).unwrap_or_else(|i| i);
+        self.code.floor_char_boundary(i)
+    }
+}
+
 impl Workspace {
+    /// Modal with the exported code, for formats that are pasted rather than
+    /// saved (`Exporter::shows_code`). Drag to select; Copy copies everything.
+    pub(super) fn render_export_code(
+        &self,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let dialog = self.export_code.as_ref()?;
+        let selection = dialog.selection();
+        let text = StyledText::new(dialog.code.clone()).with_highlights(
+            (!selection.is_empty()).then(|| {
+                (
+                    selection,
+                    HighlightStyle {
+                        background_color: Some(alpha(t.accent, 0.35)),
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        let layout = text.layout().clone();
+        let move_layout = layout.clone();
+        let card = div()
+            .id("export-code")
+            .flex()
+            .flex_col()
+            .w(px(760.))
+            .max_w_full()
+            .max_h(relative(0.85))
+            .rounded(RADIUS)
+            .bg(t.bg)
+            .text_color(t.fg)
+            .border_1()
+            .border_color(t.border)
+            .shadow_lg()
+            // Clicks inside must not reach the backdrop, which closes.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("{} code", dialog.name)),
+                    )
+                    .child(
+                        primary_button("export-code-copy", Some(Icon::Copy), "Copy", t).on_click(
+                            cx.listener(|this, _, _, cx| this.copy_export_code(true, cx)),
+                        ),
+                    )
+                    .child(
+                        icon_button("export-code-close", Icon::Close, "Close (Esc)", false, t)
+                            .on_click(cx.listener(|this, _, w, cx| this.close_export_code(w, cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("export-code-text")
+                    .debug_selector(|| "export-code-text".into())
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_scroll()
+                    .p_3()
+                    .bg(t.elevated)
+                    .font_family(FONT_MONO)
+                    .text_size(px(12.))
+                    .whitespace_nowrap()
+                    .cursor(CursorStyle::IBeam)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            if let Some(d) = &mut this.export_code {
+                                let i = d.index_at(&layout, e.position);
+                                d.head = i;
+                                if !e.modifiers.shift {
+                                    d.anchor = i;
+                                }
+                                d.selecting = true;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .child(text),
+            );
+        Some(
+            deferred(
+                div()
+                    .id("export-code-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p_4()
+                    .bg(alpha(t.canvas, 0.6))
+                    .occlude()
+                    .track_focus(&self.code_focus)
+                    .key_context("ExportCode")
+                    .on_action(cx.listener(|this, _: &Cancel, w, cx| this.close_export_code(w, cx)))
+                    .on_action(
+                        cx.listener(|this, _: &CopyCode, _, cx| this.copy_export_code(false, cx)),
+                    )
+                    .on_action(cx.listener(|this, _: &SelectAllCode, _, cx| {
+                        if let Some(d) = &mut this.export_code {
+                            d.anchor = 0;
+                            d.head = d.code.len();
+                            cx.notify();
+                        }
+                    }))
+                    // On the backdrop, so a drag keeps selecting outside the text.
+                    .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                        if let Some(d) = &mut this.export_code
+                            && d.selecting
+                            && e.dragging()
+                        {
+                            d.head = d.index_at(&move_layout, e.position);
+                            cx.notify();
+                        }
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| {
+                            if let Some(d) = &mut this.export_code {
+                                d.selecting = false;
+                            }
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, w, cx| this.close_export_code(w, cx)),
+                    )
+                    .child(card),
+            )
+            .with_priority(2),
+        )
+    }
+
+    pub(super) fn open_export_code(
+        &mut self,
+        name: &'static str,
+        code: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.export_code = Some(CodeDialog {
+            name,
+            code: code.into(),
+            anchor: 0,
+            head: 0,
+            selecting: false,
+        });
+        window.focus(&self.code_focus);
+        cx.notify();
+    }
+
+    pub(super) fn close_export_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.export_code = None;
+        window.focus(&self.canvas_focus);
+        cx.notify();
+    }
+
+    /// Copies the selection, or everything when `all` or nothing is selected.
+    pub(super) fn copy_export_code(&mut self, all: bool, cx: &mut Context<Self>) {
+        let Some(d) = &self.export_code else {
+            return;
+        };
+        let selection = d.selection();
+        let (text, what) = if all || selection.is_empty() {
+            (&d.code[..], format!("{} code", d.name))
+        } else {
+            (&d.code[selection], "selection".to_string())
+        };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+        self.set_status(format!("Copied {what} to the clipboard"), false);
+        cx.notify();
+    }
+
     /// Popover under the New button listing the templates.
     pub(super) fn render_new_menu(
         &self,
@@ -1079,6 +1291,7 @@ impl Workspace {
     }
 
     pub(super) fn render_project(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let exporter = EXPORTERS[self.export_format];
         let file = self
             .project_path
             .as_ref()
@@ -1115,13 +1328,28 @@ impl Workspace {
                     ),
             )
             .child(section_title("Export", t))
-            .child(label(
-                t,
-                "JSON with the start pose and every segment's parameters, as edited here.",
-            ))
             .child(
-                primary_button("project-export", Some(Icon::Download), "Export JSON", t)
-                    .on_click(cx.listener(|this, _, w, cx| this.export_json(&ExportJson, w, cx))),
+                div()
+                    .flex()
+                    .gap_1()
+                    .children(EXPORTERS.iter().enumerate().map(|(i, e)| {
+                        chip(("export-format", i), e.name(), i == self.export_format, t).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.export_format = i;
+                                cx.notify();
+                            }),
+                        )
+                    })),
+            )
+            .child(label(t, exporter.description()))
+            .child(
+                primary_button(
+                    "project-export",
+                    Some(Icon::Download),
+                    &format!("Export {}", exporter.name()),
+                    t,
+                )
+                .on_click(cx.listener(|this, _, w, cx| this.export(&Export, w, cx))),
             )
     }
 }

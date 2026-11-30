@@ -2,8 +2,8 @@ use std::path::{Path as FsPath, PathBuf};
 
 use gpui::{Context, PathPromptOptions, PromptLevel, Window};
 
-use super::{ExportJson, NewProject, OpenProject, SaveProject, SaveProjectAs, Workspace};
-use crate::export::{Exporter, JsonExporter};
+use super::{Export, NewProject, OpenProject, SaveProject, SaveProjectAs, Workspace};
+use crate::export::EXPORTERS;
 use crate::model::template::{self, Template};
 use crate::model::{Doc, Project, project::PROJECT_VERSION};
 use crate::ui::canvas::Selection;
@@ -21,6 +21,7 @@ impl Workspace {
     fn reset_with(&mut self, doc: Doc, cx: &mut Context<Self>) {
         self.doc = doc;
         self.history.clear();
+        self.export_code = None;
         self.active_path = (!self.doc.paths.is_empty()).then_some(0);
         self.selection = Selection::None;
         self.polygon.clear();
@@ -211,24 +212,13 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn export_json(
-        &mut self,
-        _: &ExportJson,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn export(&mut self, _: &Export, window: &mut Window, cx: &mut Context<Self>) {
         if self.doc.paths.is_empty() {
             self.set_status("Nothing to export — draw a path first", true);
             cx.notify();
             return;
         }
-        let exporter = JsonExporter;
-        let stem = self
-            .project_path
-            .as_ref()
-            .and_then(|p| p.file_stem())
-            .map_or("paths".to_string(), |s| s.to_string_lossy().into_owned());
-        let suggested = format!("{stem}.{}", exporter.extension());
+        let exporter = EXPORTERS[self.export_format];
         let text = match exporter.export(&self.doc) {
             Ok(text) => text,
             Err(e) => {
@@ -237,6 +227,16 @@ impl Workspace {
                 return;
             }
         };
+        if exporter.shows_code() {
+            self.open_export_code(exporter.name(), text, window, cx);
+            return;
+        }
+        let stem = self
+            .project_path
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .map_or("paths".to_string(), |s| s.to_string_lossy().into_owned());
+        let suggested = format!("{stem}.{}", exporter.extension());
         let rx = cx.prompt_for_new_path(&self.dialog_dir(), Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else { return };

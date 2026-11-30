@@ -4,7 +4,7 @@ Waypoint is a desktop editor for planning robot paths on the
 [Eurobot](https://www.eurobot.org/) playing table. Draw a path out of straight
 lines, turns and Hermite curves, give it your robot's size, and see the
 footprint swept along the path: every spot where the robot would hit a wall or
-an obstacle is highlighted. Export the result as JSON for the robot's code.
+an obstacle is highlighted. Export the result as JSON, or as Rust code for a [capek](https://github.com/rurrobotics/capek) robot.
 
 It's written in Rust with [GPUI](https://www.gpui.rs/) and runs on Linux
 (Wayland and X11), Windows and macOS.
@@ -101,6 +101,10 @@ the same format without paths.
 
 ### Export (`Export` / `Ctrl+E`)
 
+Pick the format under *Project → Export*; `Export` and `Ctrl+E` use it.
+
+#### JSON
+
 The paths exactly as edited: segment types and their parameters. Nothing is
 sampled or derived; follow the segments from `start` to reconstruct the path.
 
@@ -134,6 +138,32 @@ sampled or derived; follow the segments from `start` to reconstruct the path.
 | `hermite` | `to: {x, y, theta}`, `t0`, `t1` | Cubic Hermite curve from the current pose to `to`. The tangents point along the travel direction at each end, with magnitudes `t0` and `t1` (mm). |
 
 `reverse: true` appears only on segments driven backwards.
+
+#### Capek
+
+Rust statements to paste into a capek strategy, one block per path, for an
+owned drivetrain `r.drive`. Export shows the code in a dialog instead of
+saving a file: *Copy* copies all of it, or drag to select part and press
+`Ctrl+C` (`Cmd+C` on macOS); `Ctrl+A` selects everything:
+
+```rust
+// Match A
+r.drive.set_pose(Pose { x: 250.0.mm(), y: 250.0.mm(), heading: 0.0.deg() });
+r.drive.turn(90.0.deg()).await;
+r.drive.follow(&Route::from_slice(&[
+    Waypoint::with_slope(250.0.mm(), 1000.0.mm(), 90.0.deg()),
+    Waypoint::with_slope(800.0.mm(), 1300.0.mm(), (-32.779).deg()),
+]).unwrap()).await;
+r.drive.backward(300.0.mm()).await;
+```
+
+Turns in place become `turn`, reverse straights `backward`, and everything
+driven forwards one `follow` route (split every 16 waypoints). Capek joins
+waypoints with quintic Hermite curves whose tangents are as long as the chord,
+so arcs and Hermite segments are close to, not exactly, as edited. Capek routes
+only drive forwards: a reverse arc or Hermite segment fails the export. A route
+that starts with a curve (after the start pose or a turn in place) leaves along
+the chord, as capek routes have no start heading.
 
 ### Shipped templates
 

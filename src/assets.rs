@@ -52,6 +52,7 @@ icons! {
     MoveRight => "move-right",
     CornerUpRight => "corner-up-right",
     Close => "x",
+    Copy => "copy",
     Minus => "minus",
     Maximize => "maximize-2",
     Restore => "minimize-2",

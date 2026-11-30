@@ -44,6 +44,10 @@ impl Exporter for JsonExporter {
         "json"
     }
 
+    fn description(&self) -> &'static str {
+        "JSON with the start pose and every segment's parameters, as edited here."
+    }
+
     fn export(&self, doc: &Doc) -> Result<String> {
         let file = File {
             format: "waypoint-paths",

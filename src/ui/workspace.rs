@@ -44,7 +44,7 @@ actions!(
         OpenProject,
         SaveProject,
         SaveProjectAs,
-        ExportJson,
+        Export,
         DeleteSelection,
         Cancel,
         FinishShape,
@@ -58,6 +58,8 @@ actions!(
         ToggleLeftDock,
         ToggleRightDock,
         Quit,
+        CopyCode,
+        SelectAllCode,
     ]
 );
 
@@ -72,7 +74,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-o", OpenProject, ws),
         KeyBinding::new("secondary-s", SaveProject, ws),
         KeyBinding::new("secondary-shift-s", SaveProjectAs, ws),
-        KeyBinding::new("secondary-e", ExportJson, ws),
+        KeyBinding::new("secondary-e", Export, ws),
         KeyBinding::new("secondary-q", Quit, None),
         KeyBinding::new("secondary-b", ToggleLeftDock, ws),
         KeyBinding::new("secondary-alt-b", ToggleRightDock, ws),
@@ -87,6 +89,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("backspace", DeleteSelection, canvas),
         KeyBinding::new("escape", Cancel, canvas),
         KeyBinding::new("enter", FinishShape, canvas),
+        KeyBinding::new("escape", Cancel, Some("ExportCode")),
+        KeyBinding::new("secondary-c", CopyCode, Some("ExportCode")),
+        KeyBinding::new("secondary-a", SelectAllCode, Some("ExportCode")),
     ]);
 }
 
@@ -244,6 +249,11 @@ pub struct Workspace {
     svg_background: Option<SvgBackground>,
     /// The New ▾ template menu is open.
     new_menu: bool,
+    /// Index into `export::EXPORTERS` used by Export.
+    export_format: usize,
+    /// The export dialog, open while showing code to copy.
+    export_code: Option<panels::CodeDialog>,
+    code_focus: FocusHandle,
     /// Where user templates live (`None` in tests, so they never touch the user's files).
     templates_dir: Option<PathBuf>,
     collapsed: HashSet<panels::Group>,
@@ -310,6 +320,9 @@ impl Workspace {
             layout: Layout::load(),
             svg_background: None,
             new_menu: false,
+            export_format: 0,
+            export_code: None,
+            code_focus: cx.focus_handle(),
             templates_dir: if cfg!(test) {
                 None
             } else {
@@ -333,6 +346,8 @@ impl Workspace {
         self.clamp_selection();
         self.revision += 1;
         self.dirty = true;
+        // The code shown would no longer match the document.
+        self.export_code = None;
         cx.notify();
     }
 
@@ -955,7 +970,7 @@ impl Workspace {
             )
             .child(
                 primary_button("file-export", Some(Icon::Download), "Export", t)
-                    .on_click(cx.listener(|this, _, w, cx| this.export_json(&ExportJson, w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.export(&Export, w, cx))),
             )
     }
 
@@ -1306,6 +1321,10 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Theme::get(cx);
+        // The export dialog closed without `close_export_code` (e.g. on undo).
+        if self.export_code.is_none() && self.code_focus.is_focused(window) {
+            window.focus(&self.canvas_focus);
+        }
 
         if let Some(b) = self.canvas_bounds.get() {
             let size = vec2(
@@ -1376,7 +1395,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::open_project))
             .on_action(cx.listener(Self::save_project))
             .on_action(cx.listener(Self::save_project_as))
-            .on_action(cx.listener(Self::export_json))
+            .on_action(cx.listener(Self::export))
             .on_action(cx.listener(Self::delete_selection))
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::finish_shape))
@@ -1415,5 +1434,6 @@ impl Render for Workspace {
                 cx.notify();
             }))
             .child(window_frame(window, &t, &self.titlebar, toolbar, content))
+            .children(self.render_export_code(&t, cx))
     }
 }

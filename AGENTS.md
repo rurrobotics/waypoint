@@ -38,7 +38,8 @@ build.rs           embeds every file in assets/templates/ (generates TEMPLATE_FI
     history.rs     snapshot undo/redo
     template.rs    shipped (assets/templates, embedded) + user templates
     mod.rs         config_dir()
-  export/          Exporter trait; json.rs writes segments with parameters only
+  export/          Exporter trait + EXPORTERS list; json.rs (segments with parameters),
+                   capek.rs (Rust drive calls and waypoint routes for ../capek)
   ui/
     background.rs  renders SVG backgrounds at a bounded size (resvg)
     canvas.rs      View/Xform (world↔screen), handles & hit-testing, painting

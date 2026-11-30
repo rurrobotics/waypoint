@@ -30,7 +30,9 @@ use crate::ui::background;
 use crate::ui::canvas::{self, Frame, Handle, Selection, ShapeHandle, View, Xform};
 use crate::ui::dock::{Layout, Side};
 use crate::ui::fields::Edit;
-use crate::ui::widgets::{badge, chip_icon, icon, icon_button, primary_button, tooltip};
+use crate::ui::widgets::{
+    badge, chip_icon, icon, icon_button, icon_button_disabled, primary_button, tooltip,
+};
 
 /// Sampling step for drawing and collision checking (mm).
 const ANALYSIS_STEP: f64 = 5.;
@@ -1075,14 +1077,18 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, w, cx| this.save_project(&SaveProject, w, cx))),
             )
             .child(div().w(px(1.)).h(px(18.)).mx_1().bg(t.border))
-            .child(
+            .child(if self.history.can_undo() {
                 icon_button("undo", Icon::Undo, "Undo (Ctrl+Z)", false, t)
-                    .on_click(cx.listener(|this, _, w, cx| this.undo(&Undo, w, cx))),
-            )
-            .child(
+                    .on_click(cx.listener(|this, _, w, cx| this.undo(&Undo, w, cx)))
+            } else {
+                icon_button_disabled("undo", Icon::Undo, "Nothing to undo", t)
+            })
+            .child(if self.history.can_redo() {
                 icon_button("redo", Icon::Redo, "Redo (Ctrl+Shift+Z)", false, t)
-                    .on_click(cx.listener(|this, _, w, cx| this.redo(&Redo, w, cx))),
-            )
+                    .on_click(cx.listener(|this, _, w, cx| this.redo(&Redo, w, cx)))
+            } else {
+                icon_button_disabled("redo", Icon::Redo, "Nothing to redo", t)
+            })
     }
 
     fn render_canvas(

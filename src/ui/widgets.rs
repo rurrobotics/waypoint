@@ -58,6 +58,23 @@ pub fn icon_button(
     t: &Theme,
 ) -> Stateful<Div> {
     let t = *t;
+    icon_button_base(id, i, tip, if active { t.accent } else { t.fg })
+        .cursor_pointer()
+        .when(active, |d| d.bg(crate::theme::alpha(t.accent, 0.15)))
+        .when(!active, move |d| d.hover(move |s| s.bg(t.elevated)))
+}
+
+/// An [`icon_button`] that can't be pressed right now: dimmed, no hover.
+pub fn icon_button_disabled(
+    id: impl Into<ElementId>,
+    i: Icon,
+    tip: &str,
+    t: &Theme,
+) -> Stateful<Div> {
+    icon_button_base(id, i, tip, t.fg).opacity(0.4)
+}
+
+fn icon_button_base(id: impl Into<ElementId>, i: Icon, tip: &str, color: Rgba) -> Stateful<Div> {
     pressable(div().id(id))
         .flex()
         .items_center()
@@ -65,12 +82,9 @@ pub fn icon_button(
         .size(px(28.))
         .flex_none()
         .rounded(RADIUS)
-        .cursor_pointer()
-        .text_color(if active { t.accent } else { t.fg })
-        .when(active, |d| d.bg(crate::theme::alpha(t.accent, 0.15)))
-        .when(!active, move |d| d.hover(move |s| s.bg(t.elevated)))
+        .text_color(color)
         .tooltip(tooltip(tip.to_string()))
-        .child(icon(i, 16., if active { t.accent } else { t.fg }))
+        .child(icon(i, 16., color))
 }
 
 /// Small semibold section heading.

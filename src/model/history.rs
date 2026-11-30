@@ -38,6 +38,14 @@ impl<T: Clone + PartialEq> History<T> {
         Some(next)
     }
 
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
@@ -51,14 +59,17 @@ mod tests {
     #[test]
     fn undo_redo() {
         let mut h = History::new(2);
+        assert!(!h.can_undo() && !h.can_redo());
         h.push(1);
         h.push(2);
         h.push(3); // drops 1
         assert_eq!(h.undo(4), Some(3));
         assert_eq!(h.undo(3), Some(2));
         assert_eq!(h.undo(2), None);
+        assert!(!h.can_undo() && h.can_redo());
         assert_eq!(h.redo(2), Some(3));
         h.push(10); // clears redo
+        assert!(h.can_undo() && !h.can_redo());
         assert_eq!(h.redo(0), None);
     }
 }
